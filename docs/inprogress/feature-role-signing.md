@@ -1,7 +1,7 @@
 <!-- TRIAGE (first pass · 2026-11-15) -->
 > **Type:** Feature · **Status:** 🟦 Proposal
 > **Assurance:** Strict
-> Part 1 of the signing follow-up: every commit is signed by its role's key, and lifecycle and CI check that, so a step commit proves the executor's key made it. Runs after Phase 2 merges. Part 2 (role-neutral contracts and labels) is Phase 4's R-22. Draft for approval; nothing is executed.
+> Part 1 of the signing follow-up: every commit is signed by its role's key, and lifecycle and CI check that, so a step commit proves the executor's key made it. Phase 2 (`0.16.0`) and the identity flip have merged, and Phase 4 is done, so the ordering gate is met; it still waits on the 1.0 brief and approval. Part 2 (role-neutral contracts and labels) is Phase 4's R-22. Draft for approval; nothing is executed.
 
 # Feature — Role-signed commits
 
@@ -284,7 +284,7 @@ scripts/doctor.sh --check
 
 Claude, on `role-signing`, after the last approval, committing with `scripts/git-as approver`:
 
-1. `VERSION` 0.17.0 and a `CHANGELOG.md` entry: the signers file, `git-as`, the `signing=` policy key (off by default), the CI job, and migration notes for adopters.
+1. `VERSION` bumped to the next minor after the current release (0.22.0 at 2026-12-02) and a `CHANGELOG.md` entry: the signers file, `git-as`, the `signing=` policy key (off by default), the CI job, and migration notes for adopters.
 2. `agentic-flow ship`. The CHANGELOG makes the delta non-bookkeeping, so the reviewer runs `agentic-flow final-approve` (Phase 2) for the final head.
 3. After the merge, on `main`: update `product-harness-factory-optimization.md`'s next-docs list.
 
