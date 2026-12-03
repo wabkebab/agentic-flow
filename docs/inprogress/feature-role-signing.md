@@ -2,7 +2,7 @@
 > **Type:** Feature · **Status:** 🟦 Proposal
 > **Assurance:** Strict
 > Part 1 of the signing follow-up: every commit is signed by its role's key, and lifecycle checks that, so a step commit shows the executor's key made it. Signing is optional (`signing=off` by default and quiet). One operator file outside the repo maps roles to keys and is shared by every repo on the machine. `agentic-flow setup` turns signing on, reusing that file. The committed `.agentic-flow-signers` file holds public keys only. Every commit goes through `scripts/git-as`, which keeps the wrappers' restrictions. It is a local check for honest mistakes, not a trust boundary: the trusted CI check is deferred. Revisions 2–8 (2026-12-02 and 2026-12-03) answered the owner's optional-signing request and six review rounds. Revision 9 (2026-12-03, owner-approved over-engineering pass) cuts four parts:
-> - the `signing check` command (the bootstrap PR uses a git one-liner);
+> - the `signing check` command (revision 10, answering the seventh review: the PR that turns signing on is accepted unverified, because the one-liner that replaced the command needs `git -c`, which the policy denies);
 > - `git-as`'s own post-commit verification;
 > - `doctor --stations --signing` and its temporary signers file;
 > - the unused `reviewer` principal.
@@ -80,11 +80,7 @@ That is a trust boundary against hostile PRs. This pass's value is catching hone
 7. **Setup does not generate keys.** It lists the `~/.ssh/*.pub` files it finds and accepts a path. If none fits, it prints the `ssh-keygen -t ed25519` command and leaves the role unset. Generating keys would add passphrase and overwrite handling for a one-time step.
 8. **Required roles are executor and approver.** They are the roles that commit in a plan. `signing=required` needs both: in the signers file (`make check`), in setup before it writes the policy line, and in doctor on any machine that runs the harness for the repo. `owner` is optional. When present, it is validated the same way. A required role that later fails its probe on an enabled repo fails doctor, `git-as` and the executor station preflight, naming the role. Nothing turns the policy off automatically; that stays a human decision through `setup` or `signing mode off`.
 9. **A local check, not a trust boundary.** Lifecycle and the controller run the plan branch's own scripts, so a hostile branch could change the verifier. This pass does not defend against that. It catches honest mistakes and makes the signer visible. The trusted CI check is Option D's follow-up.
-10. **The bootstrap PR is checked with plain git, in the final-head approval.** The PR that turns signing on reads `signing=off` from its own merge base, so lifecycle does not enforce it. Before posting final-head approval, the reviewer runs:
-    ```
-    git -c gpg.ssh.allowedSignersFile=.agentic-flow-signers log --no-merges --format='%h %G? %GS' <base>..<final head>
-    ```
-    That runs from the final head's checkout, so it uses the signers file the PR proposes. The reviewer passes the output in `final-approve --body-file`. That marker already names the PR, head, run and attempt, so the record sits outside the repo and is tied to the exact final SHA. Every line must show `G` and a listed principal. This shows every commit was signed by a known role key. It does not prove per-range roles: lifecycle first enforces those on the next plan, whose close-out says so. No harness command is built for this one-time check.
+10. **The bootstrap PR is accepted unverified (owner decision, 2026-12-03).** The PR that turns signing on reads `signing=off` from its own merge base, so lifecycle does not enforce it. Checking it would need either a harness command built for one PR, or Git config passed on the command line. The command policy denies the latter (`git -c`, `env`), and passing it through `GIT_CONFIG_*` variables would get around that deny. So it is reviewed as usual and its signatures are not checked. The next plan is the first one enforced from the base, and its close-out says so. The accepted risk in R-5 records this.
 11. **One commit path, `scripts/git-as`, for stations and interactive sessions.** Bare `git commit` stays denied, because the wrapper is what keeps pre-commit scanning from being skipped. The launcher runs each station under `env -i`, so a station has no `XDG_CONFIG_HOME`, no operator file and, today, no `SSH_AUTH_SOCK`. Under `signing=required`, the controller resolves the station role's key from the operator file before launch. It injects git's signing settings through the `GIT_CONFIG_COUNT` entries `launch_environment` already builds, plus `AGENTIC_SIGNING_ROLE=<role>`. When the role key is agent-held, it also passes `SSH_AUTH_SOCK`, and only then. With `AGENTIC_SIGNING_ROLE` set, `git-as` reads no operator file, uses the injected config, and refuses any other role. Without it (an interactive session), `git-as` reads the operator file. The preflight signing probe runs inside the station's own `env -i` environment, not in the parent shell.
 12. **Lifecycle caps each checked range at 250 commits, and reading stops at 251.** Lifecycle ranges have no other bound, and 250 matches GitHub's PR commit page and is far above any plan here. Lifecycle lists at most 251 commits of the range (`git rev-list --max-count=251`) before verifying any of them. If 251 come back, it is BLOCKED "more than 250 commits". No exact total is computed, and nothing is verified partially.
 13. **`git-as` has the wrappers' restrictions, enforced twice.** The script itself accepts only `add` and `commit`, each with an allowlist rather than a denylist. Anything not listed is refused with exit 2, naming the argument, before git runs.
@@ -261,7 +257,7 @@ Bounds: at most 251 commits listed and at most 250 `verify-commit` calls per lif
   - Bind the result to the exact PR number, base SHA and head SHA. A `pull_request_target` run is not attached to the PR head, and lifecycle's run lookup filters by `head_sha`. That means a commit status posted from the base-side run, plus a lifecycle check of that status's run provenance.
   - Cover it with a hosted GitHub test proving that an older head's result cannot satisfy close-out.
   - Skip only under `signing=off`, and fail on a missing or invalid signers file under `signing=required`.
-- A harness command for the bootstrap check, a post-merge rerun of it, and a flag that forces the probe's signing mode before the repo enables signing (decisions 10 and 14).
+- Any signature check of the PR that turns signing on: no harness command, no Git config passed through the command line or the environment, and no post-merge rerun (decision 10). Also no flag that forces the probe's signing mode before the repo enables signing (decision 14).
 - Self-verification in `git-as` (decision 15).
 - A `reviewer` principal (decision 2).
 - Role-neutral contracts, role-named labels and a non-Claude planner: Phase 4's R-22.
@@ -313,7 +309,6 @@ Base: `main`. One branch and one PR: `role-signing`. Each step is one commit wit
 - Every step's DoD is met. `make check`, `make test`, `make build` and `scripts/doctor.sh --check` are green here and in a fresh export.
 - All fourteen acceptance scenarios below pass as tests.
 - After R-5, `scripts/agentic-flow doctor --stations` passes on this machine. Its policy probe covers the new denied `git-as` forms. The executor probe's real commit goes through `scripts/git-as` with the normal hook and is signed by `executor@agentic-flow`.
-- Bootstrap (decision 10): the reviewer's final-head approval for this PR carries the git one-liner's output, with every non-merge commit showing `G` and a listed principal.
 
 ## Acceptance scenarios (written at Spec; the executor does not edit these)
 1. **Role per range.** In a fixture plan, every step commit signed by the executor key gives READY. One step commit signed by the approver key gives BLOCKED, naming the commit, `approver` and the expected `executor`.
@@ -435,9 +430,9 @@ scripts/agentic-flow doctor --stations
 
 **Approach:**
 1. In this repo, run `agentic-flow signing publish` from the operator file (decision 2's existing keys) and `signing mode required`. Commit `.agentic-flow-signers` and the policy line. The owner key is added only if the human supplies one.
-2. `CLAUDE.md`, `AGENTS.md`, the reviewer contracts and their templates. When `signing=required`, every commit uses `scripts/git-as <role>`, in interactive sessions and in controller stations, and it carries the wrappers' rules: stage by name, never push, never skip the hook (decision 13). Otherwise the existing wrappers. The reviewer contract adds decision 10's bootstrap rule: for a PR that adds `.agentic-flow-signers`, run the git one-liner at the final head and pass its output in `final-approve --body-file`. Keep this word-neutral; contract ceilings are not raised.
+2. `CLAUDE.md`, `AGENTS.md`, the reviewer contracts and their templates. When `signing=required`, every commit uses `scripts/git-as <role>`, in interactive sessions and in controller stations, and it carries the wrappers' rules: stage by name, never push, never skip the hook (decision 13). Otherwise the existing wrappers. Keep this word-neutral; contract ceilings are not raised.
 3. `ADOPTION.md`: signing is optional; turning it on with `setup`; the shared operator file and how a second repo reuses it; `ssh-agent`; the policy switch; and that this is a local check, not a CI boundary.
-4. Add accepted risk `role-keys-one-machine` (decisions 6 and 9 and the threat model), including the agent socket a station receives for an agent-held key.
+4. Add accepted risk `role-keys-one-machine` (decisions 6 and 9 and the threat model), including the agent socket a station receives for an agent-held key, and the unverified bootstrap PR (decision 10).
 
 **DoD:** doctor passes. `scripts/agentic-flow doctor --stations` passes on this machine, and its executor probe reports a commit signed by `executor@agentic-flow` through `git-as` with the normal hook (decision 14). `check-harness-sync.sh` passes.
 **Verify:** `make test-one F=contracts`, `scripts/doctor.sh --check` and `scripts/agentic-flow doctor --stations`
@@ -452,7 +447,7 @@ scripts/agentic-flow doctor --stations
 Claude, on `role-signing`, after the last approval, committing with `scripts/git-as approver`:
 
 1. `VERSION` bumped to the next minor after the current release (0.22.0 at 2026-12-02) and a `CHANGELOG.md` entry: signing is optional and off by default, the signers file, the shared operator file, `git-as`, `agentic-flow signing`, the setup section, the `signing=` policy key, that the check is local and not a CI boundary, and migration notes for adopters.
-2. `agentic-flow ship`. The CHANGELOG makes the delta non-bookkeeping, so the reviewer runs `agentic-flow final-approve` for the final head. Per decision 10, the reviewer first runs the git one-liner at the final head and passes its output in `--body-file`.
+2. `agentic-flow ship`. The CHANGELOG makes the delta non-bookkeeping, so the reviewer runs `agentic-flow final-approve` for the final head.
 3. After the merge, on `main`: update `product-harness-factory-optimization.md`'s next-docs list. The next plan's close-out notes that it was the first one enforced from the base.
 
 ---
