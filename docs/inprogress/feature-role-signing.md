@@ -494,7 +494,7 @@ Claude, on `role-signing`, after the last approval, committing with `scripts/git
 ## Status / Implementation status
 - **Evidence schema:** v2
 - **Tracking issue:** pending
-- **Approval:** status=approved; by=wabkebab; at=2026-12-08; rev=a87c56fe940873f98989f0a4db265c11b0d536ae
+- **Approval:** status=approved; by=wabkebab; at=2026-12-08; rev=c4ba49432ef31843760343d1cdd0a42a3ab65478
 - **Implementation head:** source=pr-head
 - **Implementation PR:** pending
 - **Verification evidence:** source=final-approval-run
