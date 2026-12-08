@@ -313,11 +313,13 @@ Bounds: at most 251 commits listed and at most 250 `verify-commit` calls per lif
 > **Audience:** the implementing agent (Codex). Foundations first, then setup, then the gate, then the station, then enforcement. One logical commit per step; stage files by name; why-first commit bodies.
 
 ```agentic-flow-plan
+format: 2
 id: role-signing
 profile: strict
 tracking: Plan: Role-signed commits
 branch: role-signing
 steps: r-1 r-2 r-3 r-4 r-5
+policy: review.max_bounces=2 review.block_at=medium andon.station-infrastructure=hold
 ```
 
 ## Prerequisite
