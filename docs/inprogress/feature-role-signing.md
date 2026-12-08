@@ -17,7 +17,9 @@
 >
 > Revision 13 (2026-12-08) answers the tenth review. When a key is lost before its replacement is published, the replacement reaches the base through the methodology's emergency hotfix path, and affected plans restart after that.
 >
-> Phase 2 (`0.16.0`) and the identity flip have merged, and Phase 4 is done, so the station ordering gate is met. The plan still waits on the 1.0 brief (owner, 2026-11-21), which is not on `main` yet; the Prerequisite carries that gate. Part 2 (role-neutral contracts and labels) is Phase 4's R-22. Draft for approval; nothing is executed.
+> Revision 14 (2026-12-08, owner decision) lifts the 1.0 ordering gate. This plan runs before the 1.0 brief, and the Prerequisite no longer names it.
+>
+> Phase 2 (`0.16.0`) and the identity flip have merged, and Phase 4 is done, so the station ordering gate is met. The plan no longer waits on the 1.0 brief. Part 2 (role-neutral contracts and labels) is Phase 4's R-22. Nothing is executed yet.
 
 # Feature — Role-signed commits
 
@@ -83,7 +85,7 @@ That is a trust boundary against hostile PRs. This pass's value is catching hone
 
 ### Decisions this brief makes (veto at approval)
 
-1. **Station ordering is met; the 1.0 gate is not.** Stations commit inside `launch_station`'s environment (Phase 2, merged at `0.16.0`), and R-4 extends it. Separately, the owner decided on 2026-11-21 that this plan ships after the 1.0 brief that takes R-14b and R-22. The Prerequisite carries that gate.
+1. **Ordering is met.** Stations commit inside `launch_station`'s environment (Phase 2, merged at `0.16.0`), and R-4 extends it. On 2026-11-21 the owner had ordered this plan after the 1.0 brief that takes R-14b and R-22. The owner lifted that on 2026-12-08, so this plan runs first, and that brief starts from contracts that already route to `git-as`.
 2. **Keys follow committing roles.** The principals are `executor`, `approver` (planner and closer) and, optionally, `owner` (the human). The reviewer never commits, so it has no principal. On this machine, executor = `codex_agent_key` and approver = `claude_agent_key`, so the existing wrappers keep producing valid signatures and no new key is needed.
 3. **Commits are attributed to the role's App.** `git-as` sets author and committer to the name and email in the operator file. For this repo those are the role App's bot name and noreply address, so GitHub links each commit to the same bot that posted its handoff. The badge stays Unverified, because GitHub cannot hold a key for a bot. That is cosmetic; the harness check is what counts.
 4. **Optional and quiet when off.** `signing=off` is the default for adopters and for an absent line, and it is the **only** condition that skips a signature check. When off, doctor prints one informational line, lifecycle prints "signatures: not enforced", and `git-as` still works but is not required. No warning asks the adopter to turn it on. Under `signing=required`, a missing or invalid signers file is a failure, never a skip. This repo turns it on in R-5.
@@ -319,7 +321,7 @@ steps: r-1 r-2 r-3 r-4 r-5
 ```
 
 ## Prerequisite
-Phase 2 (`feature-line-controller.md`, tracker #138), the identity flip (tracker #146) and the setup wizard (`feature-setup-upgrade-wizard.md`) are merged. The 1.0 brief that takes R-14b and R-22 has also merged (owner ordering decision, 2026-11-21, recorded in `product-harness-factory-optimization.md`). If any of these is missing, stop and tell the human.
+Phase 2 (`feature-line-controller.md`, tracker #138), the identity flip (tracker #146) and the setup wizard (`feature-setup-upgrade-wizard.md`) are merged. Otherwise stop and tell the human. The 1.0 brief is not a prerequisite (owner, 2026-12-08).
 
 ## Branch
 Base: `main`. One branch and one PR: `role-signing`. Each step is one commit with `Fixes #N`. Review fixes land as new commits; never amend after a handoff.
