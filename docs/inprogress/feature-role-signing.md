@@ -493,7 +493,7 @@ Claude, on `role-signing`, after the last approval, committing with `scripts/git
 
 ## Status / Implementation status
 - **Evidence schema:** v2
-- **Tracking issue:** pending
+- **Tracking issue:** url=https://github.com/wabkebab/agentic-flow/issues/252
 - **Approval:** status=approved; by=wabkebab; at=2026-12-08; rev=c4ba49432ef31843760343d1cdd0a42a3ab65478
 - **Implementation head:** source=pr-head
 - **Implementation PR:** pending
