@@ -127,9 +127,10 @@ jobs:
           # history; the default depth-1 clone cannot resolve them.
           fetch-depth: 0
 
-      # `make test` lints the harness scripts with ShellCheck. Pin the version the suite is
-      # verified against: ubuntu-24.04 ships 0.9.0, which reports the hooks' indirectly
-      # invoked callbacks as unreachable (SC2317), and a runner image update can change it.
+      # The test suite runs ShellCheck on fixture trees (scripts/tests/contracts.sh skips
+      # those checks when it is absent). Pin the version the suite is verified against:
+      # ubuntu-24.04 ships 0.9.0, which reports the hooks' indirectly invoked callbacks as
+      # unreachable (SC2317), and a runner image update can change it.
       - name: Install pinned ShellCheck
         env:
           SHELLCHECK_VERSION: v0.11.0
@@ -171,7 +172,7 @@ jobs:
           git config --get core.hooksPath >/dev/null || git config --local core.hooksPath scripts/git-hooks
           scripts/doctor.sh --check --scope repo --skip-make-check
       - name: Test suite
-        run: make test
+        run: make test-suite
       - name: Build
         run: make build
 
@@ -189,9 +190,10 @@ jobs:
           # history; the default depth-1 clone cannot resolve them.
           fetch-depth: 0
 
-      # `make test` lints the harness scripts with ShellCheck. Pin the version the suite is
-      # verified against: ubuntu-24.04 ships 0.9.0, which reports the hooks' indirectly
-      # invoked callbacks as unreachable (SC2317), and a runner image update can change it.
+      # The test suite runs ShellCheck on fixture trees (scripts/tests/contracts.sh skips
+      # those checks when it is absent). Pin the version the suite is verified against:
+      # ubuntu-24.04 ships 0.9.0, which reports the hooks' indirectly invoked callbacks as
+      # unreachable (SC2317), and a runner image update can change it.
       - name: Install pinned ShellCheck
         env:
           SHELLCHECK_VERSION: v0.11.0
@@ -227,13 +229,66 @@ jobs:
           shellcheck --version | sed -n '1,2p'
 
       - name: Exported-layout suite
-        run: make ship-gate
+        run: make ship-gate-suite
 
-  # Both gate jobs must pass before the green result is cached.
+  # The ShellCheck lint runs once per CI run, in parallel with the two suites.
+  lint:
+    name: Shell lint
+    needs: changes
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.app_cached != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Pin the version the lint is verified against: ubuntu-24.04 ships 0.9.0, which reports
+      # the hooks' indirectly invoked callbacks as unreachable (SC2317), and a runner image
+      # update can change it.
+      - name: Install pinned ShellCheck
+        env:
+          SHELLCHECK_VERSION: v0.11.0
+          SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+        run: |
+          archive="shellcheck-$SHELLCHECK_VERSION.linux.x86_64.tar.xz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/koalaman/shellcheck/releases/download/$SHELLCHECK_VERSION/$archive"
+          echo "$SHELLCHECK_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-$SHELLCHECK_VERSION" >> "$GITHUB_PATH"
+
+      # This repository is the harness itself: bash/make only, no language runtime
+      # setup, lockfile install, or package audit is required here.
+      - name: Preflight runner tools
+        run: |
+          missing=""
+          for t in bash make git jq shellcheck; do
+            command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
+          done
+          if [ -n "$missing" ]; then
+            sudo apt-get update -qq
+            # shellcheck disable=SC2086
+            sudo apt-get install -y $missing
+          fi
+          for t in bash make git jq shellcheck; do
+            command -v "$t" >/dev/null || { echo "preflight: $t still missing" >&2; exit 1; }
+          done
+          bash --version | head -1
+          make --version | head -1
+          git --version
+          jq --version
+          shellcheck --version | sed -n '1,2p'
+
+      - name: Shell lint
+        run: make lint
+
+  # All three gate jobs must pass before the green result is cached.
   app-green:
     name: Record green App result
-    needs: [changes, test, ship-gate]
-    if: needs.changes.outputs.app_key != '' && needs.test.result == 'success' && needs.ship-gate.result == 'success'
+    needs: [changes, test, ship-gate, lint]
+    if: needs.changes.outputs.app_key != '' && needs.test.result == 'success' && needs.ship-gate.result == 'success' && needs.lint.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -278,7 +333,7 @@ jobs:
   # a job missing from the loop is a job nothing enforces.
   ci-gate:
     name: CI gate
-    needs: [changes, secrets-scan, test, ship-gate, app-green, docs]
+    needs: [changes, secrets-scan, test, ship-gate, lint, app-green, docs]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -294,6 +349,7 @@ jobs:
             "${{ needs.secrets-scan.result }}" \
             "${{ needs.test.result }}" \
             "${{ needs.ship-gate.result }}" \
+            "${{ needs.lint.result }}" \
             "${{ needs.app-green.result }}" \
             "${{ needs.docs.result }}"; do
             case "$result" in
