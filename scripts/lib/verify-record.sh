@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # One cache key and freshness predicate for verifier, controller and packet.
 # shellcheck source=scripts/lib/budget.sh
-. "$(dirname "${BASH_SOURCE[0]}")/budget.sh"
+. "${BASH_SOURCE[0]%/*}/budget.sh"
 
 verify_record_digest() {
   local directory digest
-  directory=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return 1
+  directory=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P) || return 1
   digest=$(cat "$directory/verify-step.sh" "$directory/verify-record.sh" "$directory/budget.sh" "$directory/config-data.pl" "$directory/ledger.pl" "$directory/ledger.sh" | shasum -a 256) || return 1
   printf '%s\n' "${digest%% *}"
 }

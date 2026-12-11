@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Uninstall planning. The report data is streamed as NUL-delimited fields.
 # shellcheck source=scripts/lib/payload-apply.sh
-. "$(dirname "${BASH_SOURCE[0]}")/payload-apply.sh"
+. "${BASH_SOURCE[0]%/*}/payload-apply.sh"
 # shellcheck source=scripts/lib/start.sh
-. "$(dirname "${BASH_SOURCE[0]}")/start.sh"
+. "${BASH_SOURCE[0]%/*}/start.sh"
 # shellcheck source=scripts/lib/uninstall-apply.sh
-. "$(dirname "${BASH_SOURCE[0]}")/uninstall-apply.sh"
-UNINSTALL_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+. "${BASH_SOURCE[0]%/*}/uninstall-apply.sh"
+UNINSTALL_LIB=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)
 
 uninstall_git() {
   git -C "$uninstall_top" -c core.fsmonitor=false "$@"

@@ -2,7 +2,8 @@
 # Deterministic, offline role-context and self-test work report.
 set -euo pipefail
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=$(cd "$self_dir/.." && pwd -P)
 FORMAT=text
 EVENT_DIR=""
 BASELINE=""

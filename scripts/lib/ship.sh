@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Human and approver shipping share phases derived from Git, PR and lifecycle.
 # shellcheck disable=SC1091,SC2034
-. "$(dirname "${BASH_SOURCE[0]}")/close-out.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/andon.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/identity.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+. "${BASH_SOURCE[0]%/*}/close-out.sh"
+. "${BASH_SOURCE[0]%/*}/andon.sh"
+. "${BASH_SOURCE[0]%/*}/identity.sh"
+. "${BASH_SOURCE[0]%/*}/config.sh"
 
 ship_error() { printf 'ship: %s\n' "$*" >&2; }
 

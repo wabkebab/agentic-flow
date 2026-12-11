@@ -996,7 +996,7 @@ PLAN
   export XDG_CONFIG_HOME="$fixture/operator" APPROVER_TEST_STATE="$fixture"
   export GH_TOKEN=fixture-ambient GITHUB_TOKEN=fixture-ambient GH_HOST=elsewhere.invalid
   local identity="$XDG_CONFIG_HOME/agentic-flow/identities/owner/repo.tsv"
-  mkdir -p "$(dirname "$identity")"
+  mkdir -p "${identity%/*}"
   cat > scripts/lifecycle-status.sh <<'LIFECYCLE'
 #!/usr/bin/env bash
 set -eu

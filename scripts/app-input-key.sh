@@ -3,7 +3,8 @@
 # checkout supplies the PR merge tree and its active workflow.
 set -euo pipefail
 
-script_dir=$(cd "$(dirname "$0")" && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+script_dir=$(cd "${self_dir:-/}" && pwd -P)
 # shellcheck source=scripts/lib/ci-bookkeeping.sh
 . "$script_dir/lib/ci-bookkeeping.sh"
 root=$(git rev-parse --show-toplevel)

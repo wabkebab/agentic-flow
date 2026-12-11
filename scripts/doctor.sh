@@ -44,7 +44,8 @@ fi
 # Resolve from this script, not the enclosing git worktree. A harness installed in a
 # monorepo subdirectory owns that subdirectory; `git rev-parse --show-toplevel` would make
 # doctor inspect the parent project instead.
-ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=$(cd "$self_dir/.." && pwd -P)
 failures=0
 warnings=0
 TOKEN_RE="$(printf '{%s[A-Z][A-Z0-9_]*}%s' '{' '}')"

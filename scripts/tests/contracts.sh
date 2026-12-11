@@ -1847,6 +1847,13 @@ MARKDOWN
 )
 reference_docs_tests
 
+# --- entry scripts run with a slash-free $0 ------------------------------------------------
+# `bash script` from the script's own directory gives $0 no slash; the directory then is `.`.
+(cd "$ROOT/scripts" && env -u AGENTIC_PROJECT_ROOT bash agentic-flow start --help >/dev/null 2>&1) \
+  || fail 'agentic-flow failed to load a library when run by a bare script name'
+(cd "$ROOT/scripts" && env -u AGENTIC_PROJECT_ROOT bash docs-index.sh --check >/dev/null 2>&1) \
+  || fail 'docs-index.sh failed to find the project root when run by a bare script name'
+
 # --- harness/template section sync -------------------------------------------------------
 # CLAUDE.md and AGENTS.md exist twice on purpose and their prose legitimately differs, so
 # nothing compared them and a section added to one side shipped unnoticed. The guard asserts
@@ -1909,7 +1916,7 @@ if [ -d "$ROOT/templates/shared" ]; then
     mkdir -p "$RENDER_FIX/templates/shared"
     while IFS= read -r -d '' shared; do
       shared_rel=${shared#"$SOURCE_SNAPSHOT/templates/shared/"}
-      mkdir -p "$RENDER_FIX/templates/shared/$(dirname "$shared_rel")"
+      case $shared_rel in */*) mkdir -p "$RENDER_FIX/templates/shared/${shared_rel%/*}" ;; *) mkdir -p "$RENDER_FIX/templates/shared" ;; esac
       ln "$shared" "$RENDER_FIX/templates/shared/$shared_rel"
     done < <(find "$SOURCE_SNAPSHOT/templates/shared" -type f -print0)
   else
@@ -1922,7 +1929,7 @@ if [ -d "$ROOT/templates/shared" ]; then
              .claude/skills/plan-to-issues/SKILL.md .agents/skills/create-tags/SKILL.md \
              .claude/skills/create-tags/SKILL.md .agents/skills/review-execution/SKILL.md \
              .opencode/agent/code-reviewer.md; do
-    mkdir -p "$RENDER_FIX/$(dirname "$rel")"
+    case $rel in */*) mkdir -p "$RENDER_FIX/${rel%/*}" ;; *) mkdir -p "$RENDER_FIX" ;; esac
     cp "$ROOT/$rel" "$RENDER_FIX/$rel"
   done
   AGENTIC_PROJECT_ROOT="$RENDER_FIX" "$RENDER" --check >/dev/null \

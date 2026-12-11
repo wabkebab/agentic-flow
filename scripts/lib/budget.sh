@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared budget resolution and local overrun reporting.
 # shellcheck source=scripts/lib/config.sh
-. "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+. "${BASH_SOURCE[0]%/*}/config.sh"
 
 budget_context() {
   if [ "${CI:-}" = true ]; then printf 'ci\n'; else printf 'local\n'; fi

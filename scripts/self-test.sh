@@ -9,7 +9,8 @@
 # agentic-flow-capability: budget-ack v1
 set -euo pipefail
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=$(cd "$self_dir/.." && pwd -P)
 # Exported checks use the same recorded adapter selection as doctor and the shell gate.
 # The scaffold has no installation record and checks every source adapter.
 # shellcheck disable=SC1091 # This library is part of the installed harness.

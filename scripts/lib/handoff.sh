@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # GitHub adapter and single-machine transaction coordinator for the pure journal.
 # shellcheck disable=SC1091
-. "$(dirname "${BASH_SOURCE[0]}")/identity.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/workflow.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/journal.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/andon.sh"
+. "${BASH_SOURCE[0]%/*}/identity.sh"
+. "${BASH_SOURCE[0]%/*}/workflow.sh"
+. "${BASH_SOURCE[0]%/*}/journal.sh"
+. "${BASH_SOURCE[0]%/*}/andon.sh"
 
 handoff_metrics_row() { # number step issue-file replay-file; admitted events only
   jq -c --argjson n "$1" --arg step "$2" --slurpfile source "$3" '

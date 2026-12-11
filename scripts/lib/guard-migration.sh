@@ -2,7 +2,7 @@
 # Activate replacement guards before retiring the legacy registrations.
 
 # shellcheck source=scripts/lib/git-guards.sh
-. "$(dirname "${BASH_SOURCE[0]}")/git-guards.sh"
+. "${BASH_SOURCE[0]%/*}/git-guards.sh"
 
 install_interactive_rules() { # <project root>
   local root="$1" rules_dir="${CODEX_HOME:-$HOME/.codex}/rules" rules_file temporary

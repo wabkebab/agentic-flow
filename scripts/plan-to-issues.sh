@@ -24,7 +24,8 @@
 # comment. It never identifies plans by editable issue titles.
 set -euo pipefail
 
-SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+SCRIPT_DIR=$(cd "${self_dir:-/}" && pwd -P)
 DISCOVERY_ERROR=1
 adoption_map=''
 ADOPTED_MARKER='<!-- agentic-flow:adopted -->'

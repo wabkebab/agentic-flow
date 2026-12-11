@@ -21,7 +21,8 @@
 #   date. So the fast gate nags; a scheduled --strict run is what enforces.
 set -euo pipefail
 
-ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$self_dir/.." && pwd -P)}
 STAMP_LABEL="Action pins verified:"
 MAX_AGE_DAYS=${ACTION_PIN_MAX_AGE_DAYS:-180}
 

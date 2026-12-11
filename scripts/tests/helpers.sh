@@ -12,7 +12,7 @@ source_snapshot() {
   local tracked
   while IFS= read -r -d '' tracked; do
     [ -e "$ROOT/$tracked" ] || continue
-    mkdir -p "$SOURCE_SNAPSHOT/$(dirname "$tracked")"
+    case $tracked in */*) mkdir -p "$SOURCE_SNAPSHOT/${tracked%/*}" ;; *) mkdir -p "$SOURCE_SNAPSHOT" ;; esac
     command cp -p "$ROOT/$tracked" "$SOURCE_SNAPSHOT/$tracked"
   done < <(cd "$ROOT" && git ls-files -co --exclude-standard -z -- . \
     ':(exclude,glob)docs/inprogress/**/*.md' ':(exclude,glob)docs/done/**/*.md' \
@@ -25,7 +25,7 @@ link_snapshot_files() { # <destination>; directories are private, unchanged file
   mkdir -p "$destination"
   while IFS= read -r -d '' source; do
     rel=${source#"$SOURCE_SNAPSHOT/"}
-    mkdir -p "$destination/$(dirname "$rel")"
+    case $rel in */*) mkdir -p "$destination/${rel%/*}" ;; *) mkdir -p "$destination" ;; esac
     ln "$source" "$destination/$rel"
   done < <(find "$SOURCE_SNAPSHOT" -type f -print0)
 }

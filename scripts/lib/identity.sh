@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Operator-only identities; keys and issued credentials stay in memory.
 # shellcheck disable=SC1091
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/review-policy.sh"
+. "$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)/review-policy.sh"
 
 identity_repository() { # project root; only github.com repository origins
   local origin

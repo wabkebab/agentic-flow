@@ -2,8 +2,8 @@
 # shellcheck disable=SC2034 # Globals consumed by lifecycle attestation.
 # Shared journal admission and deterministic close-out preparation.
 # shellcheck disable=SC1091
-. "$(dirname "${BASH_SOURCE[0]}")/handoff.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/brief.sh"
+. "${BASH_SOURCE[0]%/*}/handoff.sh"
+. "${BASH_SOURCE[0]%/*}/brief.sh"
 
 close_out_error() { printf 'close-out: %s\n' "$*" >&2; }
 

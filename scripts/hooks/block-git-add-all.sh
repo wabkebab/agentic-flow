@@ -2,8 +2,9 @@
 # PreToolUse hook: stage files by name. Exit 2 blocks broad add operations.
 # shellcheck disable=SC2329
 set -uo pipefail
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
 # shellcheck source=scripts/lib/hook-command.sh
-. "$(dirname "$0")/../lib/hook-command.sh"
+. "$self_dir/../lib/hook-command.sh"
 
 raw=$(head -c 65537)
 if ! hook_read_command "$raw"; then

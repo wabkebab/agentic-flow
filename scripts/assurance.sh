@@ -2,7 +2,8 @@
 # Project-owned assurance baseline. This script is installed with the core harness.
 set -euo pipefail
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=$(cd "$self_dir/.." && pwd -P)
 if [ "${1:-}" = --check-for-root ]; then
   [ "$#" -eq 2 ] || { echo 'error: --check-for-root requires a directory' >&2; exit 2; }
   ROOT="$2"

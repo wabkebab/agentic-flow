@@ -2,9 +2,9 @@
 # shellcheck disable=SC2031 # Sourced adapter subshell locals do not mutate this command.
 # Commit-bound verification. Commands are trusted project recipes from the brief.
 # shellcheck disable=SC1091
-. "$(dirname "${BASH_SOURCE[0]}")/brief.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/verify-record.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/ledger.sh"
+. "${BASH_SOURCE[0]%/*}/brief.sh"
+. "${BASH_SOURCE[0]%/*}/verify-record.sh"
+. "${BASH_SOURCE[0]%/*}/ledger.sh"
 
 verify_cleanup() {
   [ -z "${VERIFY_TIMER:-}" ] || kill "$VERIFY_TIMER" 2>/dev/null || true

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Offline status. The controller lock and the journal remain authoritative.
 # shellcheck disable=SC1091,SC2016 # Runtime library paths and jq expressions.
-STATUS_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+STATUS_LIB=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)
 . "$STATUS_LIB/brief.sh"
 . "$STATUS_LIB/ledger.sh"
 . "$STATUS_LIB/start.sh"

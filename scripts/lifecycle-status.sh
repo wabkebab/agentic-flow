@@ -5,8 +5,9 @@
 #        [--doc <exact-path>] --validate-doc-status
 set -euo pipefail
 
-ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
-SCRIPT_ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$self_dir/.." && pwd -P)}
+SCRIPT_ROOT=$(cd "$self_dir/.." && pwd -P)
 STRICT=false
 VERIFY_EVIDENCE=false
 VALIDATE_DOC_STATUS=false

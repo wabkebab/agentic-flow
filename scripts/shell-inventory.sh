@@ -2,7 +2,8 @@
 # Shell inventory: scaffold sources, recorded files, or recordless adopter destinations.
 set -euo pipefail
 
-root=${AGENTIC_PROJECT_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+root=${AGENTIC_PROJECT_ROOT:-$(cd "$self_dir/.." && pwd -P)}
 manifest="$root/config/payload.tsv"
 [ -f "$manifest" ] || { echo "shell inventory: missing $manifest" >&2; exit 1; }
 

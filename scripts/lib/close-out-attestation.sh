@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034,SC2154 # Lifecycle context and shared adapter globals.
 # Attest only committed, linear, completely covered history. Any doubt needs review.
 # shellcheck disable=SC1091
-. "$(dirname "${BASH_SOURCE[0]}")/close-out.sh"
+. "${BASH_SOURCE[0]%/*}/close-out.sh"
 
 close_out_index_normalize() { # stdin; preserve all bytes outside exactly one generated region
   local line ending inside=false begins=0 ends=0
@@ -122,7 +122,7 @@ close_out_attest() { # repo head tmp base [single-commit]; shares lifecycle evid
     case "$path" in *.md) ;; *) continue ;; esac
     [[ "$path" =~ ^docs/[A-Za-z0-9_./-]+\.md$ ]] || { echo "unparseable doc path: $path"; return 1; }
     case "$(git -C "$ROOT" ls-tree "$head" -- "$path")" in '100644 blob '*) ;; *) echo "non-regular doc: $path"; return 1 ;; esac
-    mkdir -p "$tmp/snapshot/$(dirname "$path")" || return 1
+    mkdir -p "$tmp/snapshot/${path%/*}" || return 1
     git -C "$ROOT" show "$head:$path" > "$tmp/snapshot/$path" || return 1
   done < "$tmp/doc-paths"
   AGENTIC_PROJECT_ROOT="$tmp/snapshot" "$SCRIPT_ROOT/scripts/docs-index.sh" --check || { echo 'docs/README.md (generated index is stale)'; return 1; }

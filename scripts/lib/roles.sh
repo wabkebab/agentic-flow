@@ -162,7 +162,7 @@ roles_cmd() {
   done
   case "$scope" in project) file="$root/.agentic-flow-roles" ;; operator) file=$(roles_operator_path "$root") || return 2 ;;
     *) roles_error 'scope must be operator or project'; return 2 ;; esac
-  mkdir -p "$(dirname "$file")" || return 2
+  case $file in */*) mkdir -p "${file%/*}/" || return 2 ;; esac
   temp=$(mktemp "${file}.XXXXXX") || return 2
   if [ -f "$file" ]; then awk -F '\t' -v s="$station" '$1!=s' "$file" > "$temp"; fi
   if [ "$action" != unset ]; then printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$station" "$cli" "$model" "$effort" "$turns" "$budget" "$seconds" "$profile" >> "$temp"; fi
