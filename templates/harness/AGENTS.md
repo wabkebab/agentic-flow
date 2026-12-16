@@ -22,10 +22,10 @@ The human merges default-branch PRs and runs `ship` when using human credentials
 
 ## Required local tools
 
-- Required for this harness: `bash`, `make`, `git`, `jq`, `gh`.
+- Required for this harness: `bash`, `make`, `git`, `jq`, `gh`, `prek`.
 - Required for Codex execution unless the project opts out: `git-codex`.
 - `config/command-policy.tsv` supplies native deny rules. Git scans staged secrets
-  via `core.hooksPath` and `scripts/git-hooks/pre-commit`.
+  through prek (`.pre-commit-config.yaml`) and `scripts/git-hooks/pre-commit`.
 - Review and trust Codex's Stop gate, SessionStart and attached Git-directory hooks
   with `/hooks` per checkout and after hook changes.
 - Run `scripts/doctor.sh --check` after adoption or upgrade. See `ADOPTION.md` to install

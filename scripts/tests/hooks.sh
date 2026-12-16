@@ -876,6 +876,127 @@ done
   AGENTIC_ALLOW_SECRET=1 git commit -qm 'Fixture override'
 )
 
+# Git hooks through prek (#278). Each fixture project carries the scanner and the hook config.
+command -v prek >/dev/null 2>&1 || fail 'prek is required for the Git hook tests (https://prek.j178.dev)'
+# shellcheck source=scripts/lib/git-guards.sh
+. "$ROOT/scripts/lib/git-guards.sh"
+
+prek_fixture() { # <dir>
+  mkdir -p "$1/scripts/git-hooks" "$1/scripts/lib" &&
+    git init -q "$1" &&
+    git -C "$1" config user.name 'prek hook test' &&
+    git -C "$1" config user.email hooks@example.invalid &&
+    git -C "$1" config commit.gpgsign false &&
+    cp -p "$ROOT/.pre-commit-config.yaml" "$1/" &&
+    cp -p "$ROOT/scripts/git-hooks/pre-commit" "$1/scripts/git-hooks/" &&
+    cp -p "$ROOT/scripts/lib/staged-secrets.sh" "$ROOT/scripts/lib/git-guards.sh" "$1/scripts/lib/"
+}
+
+prek_commit_blocks() { # <dir>; commit a staged test credential, then unstage it
+  local status=0
+  printf 'key = "%s"\n' "$(printf 'AKIA%s' 'IOSFODNN7EXAMPLE')" > "$1/credential"
+  git -C "$1" add credential
+  git -C "$1" commit -qm probe > "$TMP/prek-commit.out" 2>&1 || status=$?
+  git -C "$1" reset -q -- credential
+  rm -f "$1/credential"
+  [ "$status" -ne 0 ] && grep -Eq '^[[:space:]]*agentic-flow: staged credential blocked$' "$TMP/prek-commit.out"
+}
+
+prek_unmanaged_path() { # <dir>; PATH without prek
+  path_without_tools "$1" prek
+}
+
+PREK_HOOKS="$TMP/prek-hooks"
+mkdir -p "$PREK_HOOKS"
+
+prek_fixture "$PREK_HOOKS/missing"
+NOPREK_PATH=$(prek_unmanaged_path "$PREK_HOOKS/noprek-bin")
+status=0
+PATH="$NOPREK_PATH" git_guard_enable "$PREK_HOOKS/missing" > "$TMP/prek-missing.out" 2>&1 || status=$?
+if [ "$status" -eq 0 ] || ! grep -Fq 'https://prek.j178.dev' "$TMP/prek-missing.out"; then
+  fail 'enabling the Git hooks without prek did not fail with the install instruction'
+fi
+status=0
+PATH="$NOPREK_PATH" git_guard_probe "$PREK_HOOKS/missing" || status=$?
+[ "$status" -ne 0 ] || fail 'the Git hook probe passed without prek'
+
+prek_fixture "$PREK_HOOKS/fresh"
+git_guard_enable "$PREK_HOOKS/fresh" > "$TMP/prek-enable.out" 2>&1 ||
+  { cat "$TMP/prek-enable.out" >&2; fail 'enabling the Git hooks through prek failed'; }
+if git -C "$PREK_HOOKS/fresh" config --local --get core.hooksPath >/dev/null; then
+  fail 'enabling the Git hooks set core.hooksPath'
+fi
+git_guard_prek_registered "$PREK_HOOKS/fresh" || fail 'enabling the Git hooks did not register the prek hooks'
+if git -C "$PREK_HOOKS/fresh" config --local --get-regexp '^hook\.prek-' >/dev/null; then
+  events=$(git -C "$PREK_HOOKS/fresh" config --local --get-regexp '^hook\.prek-.*\.event$' | sort)
+  case "$events" in
+    *' pre-commit'*' pre-push'*|*' pre-push'*' pre-commit'*) ;;
+    *) fail 'the prek registration omitted the pre-commit or pre-push event' ;;
+  esac
+fi
+prek_before=$(git -C "$PREK_HOOKS/fresh" status --porcelain; git -C "$PREK_HOOKS/fresh" config --local --list)
+git_guard_probe "$PREK_HOOKS/fresh" || fail 'the Git hook probe rejected the prek registration'
+[ "$prek_before" = "$(git -C "$PREK_HOOKS/fresh" status --porcelain; git -C "$PREK_HOOKS/fresh" config --local --list)" ] ||
+  fail 'the Git hook probe changed the project'
+prek_commit_blocks "$PREK_HOOKS/fresh" || fail 'the registered prek hook did not block a staged credential'
+
+prek_fixture "$PREK_HOOKS/legacy"
+git -C "$PREK_HOOKS/legacy" config --local core.hooksPath scripts/git-hooks
+git_guard_enable "$PREK_HOOKS/legacy" > "$TMP/prek-legacy.out" 2>&1 ||
+  { cat "$TMP/prek-legacy.out" >&2; fail 'migrating the legacy Git hook path failed'; }
+if git -C "$PREK_HOOKS/legacy" config --local --get core.hooksPath >/dev/null; then
+  fail 'the legacy Git hook path survived the prek migration'
+fi
+git_guard_prek_registered "$PREK_HOOKS/legacy" || fail 'the legacy migration did not register the prek hooks'
+prek_commit_blocks "$PREK_HOOKS/legacy" || fail 'the migrated project does not block a staged credential through prek'
+
+prek_fixture "$PREK_HOOKS/custom"
+git -C "$PREK_HOOKS/custom" config --local core.hooksPath custom-hooks
+git_guard_enable "$PREK_HOOKS/custom" > "$TMP/prek-custom.out" 2>&1 ||
+  { cat "$TMP/prek-custom.out" >&2; fail 'enabling the Git hooks failed for a custom hook path'; }
+[ "$(git -C "$PREK_HOOKS/custom" config --local --get core.hooksPath)" = custom-hooks ] ||
+  fail 'enabling the Git hooks replaced a custom hook path'
+if [ -e "$PREK_HOOKS/custom/custom-hooks" ] || git_guard_prek_registered "$PREK_HOOKS/custom"; then
+  fail 'enabling the Git hooks wrote prek hooks beside a custom hook path'
+fi
+grep -Fq 'custom core.hooksPath (custom-hooks) kept' "$TMP/prek-custom.out" ||
+  fail 'a custom hook path was not reported as kept'
+grep -Fq "$PREK_HOOKS/custom/scripts/git-hooks/pre-commit || exit \$?" "$TMP/prek-custom.out" ||
+  fail 'a custom hook path did not print the secret-scan chain line'
+grep -Fqx '  prek run --hook-stage pre-commit || exit $?' "$TMP/prek-custom.out" ||
+  fail 'a custom hook path did not print the prek chain line'
+
+prek_fixture "$PREK_HOOKS/no-scan"
+printf 'repos: []\n' > "$PREK_HOOKS/no-scan/.pre-commit-config.yaml"
+git_guard_enable "$PREK_HOOKS/no-scan" > "$TMP/prek-no-scan.out" 2>&1 ||
+  { cat "$TMP/prek-no-scan.out" >&2; fail 'enabling the Git hooks failed for a config without the scan'; }
+grep -Fq 'has no secret-scan hook' "$TMP/prek-no-scan.out" ||
+  fail 'a config without the secret-scan hook was not reported'
+grep -Fq 'entry: scripts/git-hooks/pre-commit' "$TMP/prek-no-scan.out" ||
+  fail 'a config without the secret-scan hook did not print the block to add'
+git_guard_probe "$PREK_HOOKS/no-scan" && fail 'the Git hook probe passed a config without the secret-scan hook'
+
+# Older Git writes shims instead of config hooks. A wrapper reports an older version.
+mkdir -p "$PREK_HOOKS/old-git-bin"
+cat > "$PREK_HOOKS/old-git-bin/git" <<OLD_GIT
+#!/bin/sh
+for last; do :; done
+[ "\$last" = --version ] && { echo "git version 2.50.0"; exit 0; }
+exec $(type -P git) "\$@"
+OLD_GIT
+chmod +x "$PREK_HOOKS/old-git-bin/git"
+prek_fixture "$PREK_HOOKS/shims"
+PATH="$PREK_HOOKS/old-git-bin:$PATH" git_guard_enable "$PREK_HOOKS/shims" > "$TMP/prek-shims.out" 2>&1 || { cat "$TMP/prek-shims.out" >&2; fail 'enabling the Git hooks with older Git failed'; }
+if git -C "$PREK_HOOKS/shims" config --local --get-regexp '^hook\.prek-' >/dev/null; then
+  fail 'older Git got config hooks instead of shims'
+fi
+for shim in pre-commit pre-push; do
+  grep -qs 'File generated by prek' "$PREK_HOOKS/shims/.git/hooks/$shim" ||
+    fail "older Git did not get a prek shim for $shim"
+done
+PATH="$PREK_HOOKS/old-git-bin:$PATH" git_guard_probe "$PREK_HOOKS/shims" || fail 'the Git hook probe rejected prek shims'
+prek_commit_blocks "$PREK_HOOKS/shims" || fail 'the prek shim did not block a staged credential'
+
 ATTACHED_GUARD="$ROOT/scripts/hooks/guard-attached-git-dir.sh"
 must_block "$ATTACHED_GUARD" 'git --git-dir=/tmp/x push'
 must_block "$ATTACHED_GUARD" 'git --git-dir="/tmp/with spaces" add --all'

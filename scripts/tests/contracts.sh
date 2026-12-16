@@ -718,7 +718,7 @@ record_fixture() {
       wait
       ;;
     budget:export|budget:contracts|budget:hooks)
-      for ((i=0; i<80; i++)); do measure_event fixture_file_copy; done
+      for ((i=0; i<90; i++)); do measure_event fixture_file_copy; done
       ;;
   esac
   echo "fixture shard $shard finished"
@@ -762,7 +762,7 @@ SHARD_PROBE
   git -C "$fixture" init -q
   : > "$fixture/scripts/export.sh"
   parallel_probe 1 budget --jobs 2
-  grep -q "full mode made 240 fixture file copies; limit $(fixture_budget_limit full)" "$fixture/out" || fail 'parallel dispatcher missed the combined copy budget'
+  grep -q "full mode made 270 fixture file copies; limit $(fixture_budget_limit full)" "$fixture/out" || fail 'parallel dispatcher missed the combined copy budget'
   [ "$(cost_count "$fixture/events" source_snapshot_copy)" -eq 1 ] || fail 'parallel dispatcher duplicated the source snapshot'
 
   expected='export contracts upgrade hooks plan-to-issues lifecycle stations/launch stations/verify stations/handoff stations/packet controller/launch controller/ship controller/andon controller/ledger controller/recovery controller/boundary controller/failure controller/limits controller/status '

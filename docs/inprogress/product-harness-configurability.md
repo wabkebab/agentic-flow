@@ -58,7 +58,7 @@ Each area becomes its own Feature doc (see *If approved → next docs*).
 | Forge | GitHub throughout | `scripts/lib/*` |
 | Run marker | Journal comments carry `agentic-flow-run: run=<plan>/controller/<pid>-<epoch>; host=<12-hex fingerprint>`. The fingerprint drives foreign-controller detection | `scripts/lib/journal-comment.sh:19-23`, `scripts/lib/recovery.pl:92`, `controller.sh:104-120` |
 | Install / upgrade | `init.sh` prompts with a flag for each prompt; upgrade leaves `.agentic-new` candidates | `scripts/init.sh`, `agentic-flow upgrade` |
-| Hooks | `init.sh` sets `core.hooksPath` only when unset; a custom hooks path is kept and chains the scanner | `ADOPTION.md:54-66` |
+| Hooks | `init.sh` runs `prek install --scope repo`; a legacy `scripts/git-hooks` path is replaced; a custom hooks path is kept and chains the scanner and `prek run` | `ADOPTION.md:54-66` |
 | Plan cleanup | `clean` refuses dirty worktrees, the base branch and unmerged work | `scripts/lib/start.sh:301-345` |
 | `status` | Install report only | `scripts/agentic-flow:466` |
 | Runtime | Foreground loop with lock, lease, turn cap, `--once` | `scripts/lib/controller.sh:902` |
@@ -178,7 +178,7 @@ prompt, no prompts outside a terminal, and `--answers <file>` for repeatable set
 - detects agent CLIs and their auth, and offers station assignments;
 - detects the forge from `git remote`;
 - asks for the visibility and the plan-pinned defaults;
-- writes the config, creates labels, sets an unset `core.hooksPath`;
+- writes the config, creates labels, installs the prek Git hooks;
 - finishes with `doctor --check` and `doctor --stations`.
 
 **Upgrade.** The wizard:
@@ -318,8 +318,8 @@ is a dry run.
   `-candidate-version`, `-installation`, `-upstream`, `-scopes-excluded`, and the
   project-owned `-assurance`, `-roles`, `-stack` and `-review-policy` after confirmation.
   Also remove `.agentic-new*` candidates.
-- **Hooks.** Unset `core.hooksPath` only when it equals `scripts/git-hooks`, the path being
-  removed. A custom hooks path is left untouched. A scanner call chained into a custom
+- **Hooks.** Report `prek uninstall --scope repo -t pre-commit -t pre-push` when prek hooks
+  are registered. Unset `core.hooksPath` only when it equals `scripts/git-hooks`, the legacy path. A custom hooks path is left untouched. A scanner call chained into a custom
   hook is reported for manual removal, never edited.
 - **Plans.** Each plan worktree and branch goes through `clean`'s existing guards.
   Dirty worktrees, unmerged branches and the base branch are refused, **with no flag to

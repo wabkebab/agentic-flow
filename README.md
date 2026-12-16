@@ -44,6 +44,7 @@ scripts/agentic-flow              adopted-project status / diff / upgrade comman
 scripts/self-test.sh              offline regression checks for this scaffold
 scripts/hooks/                    agent hooks and legacy upgrade fallbacks
 scripts/git-hooks/pre-commit      staged-secret scan for Git commits
+.pre-commit-config.yaml           Git hook configuration for prek
 templates/harness/                pristine CLAUDE/AGENTS/Makefile forms shipped by export.sh
 ROADMAP.md                        open scaffold work and pending decisions
 docs/
@@ -70,9 +71,10 @@ scripts/init.sh /path/to/target-project --name my-project --stack node --yes
 It copies the allow-list, fills the project name, preserves differing existing files as
 `<file>.agentic-new`, applies the requested stack/opt-out flags, writes the scaffold version
 stamp (`<semver>+<sha>` from [`VERSION`](VERSION) plus the exact commit — see `ADOPTION.md`),
-and prints the doctor report. In a Git checkout it sets an unset `core.hooksPath` to
-`scripts/git-hooks` so Git scans staged secrets before each commit. If you use a custom
-hooks path, chain `scripts/git-hooks/pre-commit` from your existing pre-commit hook.
+and prints the doctor report. In a Git checkout it runs
+`prek install --scope repo -t pre-commit -t pre-push` so Git scans staged secrets before
+each commit. If you use a custom `core.hooksPath`, chain `scripts/git-hooks/pre-commit` and
+`prek run --hook-stage pre-commit` from your existing pre-commit hook.
 
 Stack profiles are `generic`, `node`, `python`, `go`, and `rust`; `none` remains an alias
 for `generic`. Detection proposes a profile from project manifests but never overrides an
@@ -130,6 +132,7 @@ head. Use `--force-gate` to rerun the optional gate.
 - **Required:** `bash`, `make`, `git`, `jq`, `gh`.
 - **Project wrappers:** `git-claude` and `git-codex` unless the project explicitly opts out.
 - **Required:** `shellcheck` — `make test` lints `scripts/` with it and fails if it is absent.
+- **Required:** `prek` — installs the Git hooks; `init.sh` and `scripts/doctor.sh` fail without it.
 - **Required:** `gitleaks` — one of the two layers in the staged-secret commit hook.
 
 For adopted projects, `scripts/doctor.sh` is the verifier and can be used in CI.
