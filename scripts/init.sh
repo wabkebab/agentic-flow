@@ -213,6 +213,10 @@ if [ "$DRY" = true ]; then
   exit 0
 fi
 
+# The Git hooks need prek. Stop before the first write, so a failed init leaves nothing behind.
+command -v prek >/dev/null 2>&1 \
+  || die "prek is required for the Git hooks. Install it (https://prek.j178.dev), then run init again."
+
 if [ ! -d "$DST" ]; then
   mkdir -p "$DST"
 fi

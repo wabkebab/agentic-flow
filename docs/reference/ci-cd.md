@@ -75,6 +75,9 @@ secrets-scan  (never filtered — always runs)
    runs `make lint` (ShellCheck) once. Local `make test` and `make ship-gate` run their
    suite and then the lint. A fourth job, `app-green`, saves the green result only after
    all three pass. `ci-gate` checks all of them.
+   The `test` and `ship-gate` jobs install a checksum-pinned `prek`, as for ShellCheck.
+   The `test` job runs `prek install --scope repo -t pre-commit -t pre-push` before the
+   repo-scope doctor, so the doctor probe sees the Git hooks.
    A draft PR runs only the fast tier: `make check` and lint (in the `lint` job), the
    secrets scan, and the docs index. A ready PR also runs the suites. Marking a draft
    "ready for review" fires `ready_for_review`, which starts the suites. A draft never

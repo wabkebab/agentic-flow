@@ -145,12 +145,26 @@ jobs:
           tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/shellcheck-$SHELLCHECK_VERSION" >> "$GITHUB_PATH"
 
+      # prek installs the Git hooks. Pin the version and the archive checksum, as for
+      # ShellCheck.
+      - name: Install pinned prek
+        env:
+          PREK_VERSION: v0.6.1
+          PREK_SHA256: 438cfd5f6d9eb0e9159c62132e45bd988d352858ee60a0dc2d5edb47729d512e
+        run: |
+          archive="prek-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/j178/prek/releases/download/$PREK_VERSION/$archive"
+          echo "$PREK_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/prek-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+
       # This repository is the harness itself: bash/make only, no language runtime
       # setup, lockfile install, or package audit is required here.
       - name: Preflight runner tools
         run: |
           missing=""
-          for t in bash make git jq shellcheck; do
+          for t in bash make git jq shellcheck prek; do
             command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
           done
           if [ -n "$missing" ]; then
@@ -158,7 +172,7 @@ jobs:
             # shellcheck disable=SC2086
             sudo apt-get install -y $missing
           fi
-          for t in bash make git jq shellcheck; do
+          for t in bash make git jq shellcheck prek; do
             command -v "$t" >/dev/null || { echo "preflight: $t still missing" >&2; exit 1; }
           done
           bash --version | head -1
@@ -166,10 +180,11 @@ jobs:
           git --version
           jq --version
           shellcheck --version | sed -n '1,2p'
+          prek --version
 
       - name: Repo-scope scaffold doctor
         run: |
-          git config --get core.hooksPath >/dev/null || git config --local core.hooksPath scripts/git-hooks
+          prek install --scope repo -t pre-commit -t pre-push
           scripts/doctor.sh --check --scope repo --skip-make-check
       - name: Test suite
         run: make test-suite
@@ -206,12 +221,26 @@ jobs:
           tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/shellcheck-$SHELLCHECK_VERSION" >> "$GITHUB_PATH"
 
+      # prek installs the Git hooks. Pin the version and the archive checksum, as for
+      # ShellCheck.
+      - name: Install pinned prek
+        env:
+          PREK_VERSION: v0.6.1
+          PREK_SHA256: 438cfd5f6d9eb0e9159c62132e45bd988d352858ee60a0dc2d5edb47729d512e
+        run: |
+          archive="prek-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/j178/prek/releases/download/$PREK_VERSION/$archive"
+          echo "$PREK_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/prek-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+
       # This repository is the harness itself: bash/make only, no language runtime
       # setup, lockfile install, or package audit is required here.
       - name: Preflight runner tools
         run: |
           missing=""
-          for t in bash make git jq shellcheck; do
+          for t in bash make git jq shellcheck prek; do
             command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
           done
           if [ -n "$missing" ]; then
@@ -219,7 +248,7 @@ jobs:
             # shellcheck disable=SC2086
             sudo apt-get install -y $missing
           fi
-          for t in bash make git jq shellcheck; do
+          for t in bash make git jq shellcheck prek; do
             command -v "$t" >/dev/null || { echo "preflight: $t still missing" >&2; exit 1; }
           done
           bash --version | head -1
@@ -227,6 +256,7 @@ jobs:
           git --version
           jq --version
           shellcheck --version | sed -n '1,2p'
+          prek --version
 
       - name: Exported-layout suite
         run: make ship-gate-suite

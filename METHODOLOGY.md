@@ -513,9 +513,10 @@ Fixes #73
   Codex also uses `scripts/hooks/guard-attached-git-dir.sh` for the
   attached Git-directory option. Install the Codex rules for interactive sessions.
   [Adoption and verification](ADOPTION.md#verify)
-- **Git pre-commit secret scan.** Set `core.hooksPath` to `scripts/git-hooks`, or chain
-  `scripts/git-hooks/pre-commit` from your existing pre-commit hook and propagate its exit
-  status. This scans staged content in human, agent, and scripted commits. The scan requires
+- **Git pre-commit secret scan.** Run `prek install --scope repo -t pre-commit -t pre-push`.
+  The `secret-scan` hook in `.pre-commit-config.yaml` runs `scripts/git-hooks/pre-commit`.
+  With a custom `core.hooksPath`, chain that script and `prek run --hook-stage pre-commit`
+  from your existing pre-commit hook and propagate the exit status. This scans staged content in human, agent, and scripted commits. The scan requires
   both `gitleaks` and the local high-signal pattern set. Use `AGENTIC_ALLOW_SECRET=1` on the
   commit to override a false positive. See the
   [scanner layering rule](docs/reference/engineering-standards.md#111-automate-what-a-human-should-never-review).

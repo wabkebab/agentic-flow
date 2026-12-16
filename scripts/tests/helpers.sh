@@ -344,7 +344,7 @@ path_without_tools() { # <output-dir> <tool>...
   # Resolve names directly; walking PATH copies unrelated executables and makes the
   # cost depend on the caller's machine.
   for tool in awk bash basename cat chmod cksum cmp cp cut date dirname env find git \
-    grep head iconv jq ln make mkdir mktemp mv od perl pwd readlink rm sed sh \
+    grep head iconv jq ln make mkdir mktemp mv od perl prek pwd readlink rm sed sh \
     sha256sum shasum sort stat tail touch tr uname uniq wc xargs; do
     skip=false
     for blocked in "$@"; do

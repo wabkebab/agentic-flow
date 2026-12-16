@@ -807,7 +807,10 @@ uninstall_export_roundtrip() (
   "$ROOT/scripts/export.sh" "$common" > "$TMP/uninstall-export.log"
   git ls-files --others --exclude-standard -z | xargs -0 git add --
   git commit -qm 'Install the harness'
-  git config core.hooksPath scripts/git-hooks
+  # shellcheck source=scripts/lib/git-guards.sh
+  . "$common/scripts/lib/git-guards.sh"
+  git_guard_enable "$common" > "$TMP/uninstall-export-hooks.log" 2>&1 \
+    || { cat "$TMP/uninstall-export-hooks.log" >&2; fail 'could not register the Git hooks in the exported project'; }
   git_config=$(git config --local --list)
   GIT_TRACE="$TMP/uninstall-export.trace" scripts/agentic-flow uninstall --yes --json \
     > "$TMP/uninstall-export-apply.json" 2> "$TMP/uninstall-export-apply.err" ||
@@ -819,8 +822,11 @@ uninstall_export_roundtrip() (
     [ -z "$(git diff --cached --name-only --diff-filter=d)" ] &&
     [ "$git_config" = "$(git config --local --list)" ] || fail 'export uninstall staged a different set from the report'
   jq -e '.outcome == "complete" and .verified_deletions == [.remove[].path] and
-    any(.git[]; .what == "core.hooksPath" and .command == "git config --local --unset core.hooksPath")' \
+    any(.git[]; .what == "prek-hooks" and .command == "prek uninstall --scope repo -t pre-commit -t pre-push")' \
     "$TMP/uninstall-export-apply.json" >/dev/null || fail 'export uninstall omitted verification or the hooks command'
+  prek uninstall --scope repo -t pre-commit -t pre-push > "$TMP/uninstall-export-prek.log" 2>&1 \
+    || { cat "$TMP/uninstall-export-prek.log" >&2; fail 'the reported prek uninstall command failed'; }
+  ! git_guard_prek_registered "$common" || fail 'the reported prek uninstall command left the Git hooks registered'
   git commit -qm 'Stage-only uninstall reviewed by the adopter'
   [ "$(git diff --name-status "$pre_export" HEAD)" = $'A\t.agentic-flow-assurance\nA\t.agentic-flow-review-policy\nA\tdocs/README.md' ] ||
     fail 'uninstalled export left unexpected files in the committed tree'
@@ -1460,8 +1466,12 @@ if [ -f "$ROOT/scripts/export.sh" ]; then
     [ -f "$bridge_temp/keep" ] &&
       [ -z "$(find "$bridge_temp" -type d -name 'agentic-flow-fetch.*' -print)" ] \
       || fail 'bridge did not clean exactly its fetched release'
-    [ "$(git config --local --get core.hooksPath)" = scripts/git-hooks ] \
-      || { cat "$TMP/bridge-pty.out" >&2; fail 'legacy upgrade did not enable Git hooks'; }
+    # shellcheck source=scripts/lib/git-guards.sh
+    . "$PWD/scripts/lib/git-guards.sh"
+    if git config --local --get core.hooksPath >/dev/null || ! git_guard_prek_registered "$PWD"; then
+      cat "$TMP/bridge-pty.out" >&2
+      fail 'legacy upgrade did not move the Git hooks from core.hooksPath to prek'
+    fi
     jq -e 'any(.hooks.PreToolUse[]?.hooks[]?; .command=="test -f CLAUDE.md")' \
       .claude/settings.json >/dev/null || fail 'legacy upgrade removed a custom hook'
     for live_settings in .claude/settings.json .codex/hooks.json; do
@@ -1479,11 +1489,9 @@ if [ -f "$ROOT/scripts/export.sh" ]; then
     git add credential
     git commit -qm 'Probe upgraded scanner' > "$TMP/upgraded-scan.out" 2>&1 \
       && fail 'upgraded twin committed a credential'
-    grep -qx 'agentic-flow: staged credential blocked' "$TMP/upgraded-scan.out" \
+    grep -Eq '^[[:space:]]*agentic-flow: staged credential blocked$' "$TMP/upgraded-scan.out" \
       || fail 'upgraded commit failed outside the scanner'
 
-    # shellcheck source=scripts/lib/git-guards.sh
-    . "$PWD/scripts/lib/git-guards.sh"
     probe_project="$TMP/legacy-probe-alias"
     ln -s "$(pwd -P)" "$probe_project"
     for probe_case in scanner inherited-env missing other-rejection custom-chain; do
@@ -1513,9 +1521,10 @@ if [ -f "$ROOT/scripts/export.sh" ]; then
       [ "$before" = "$(legacy_snapshot)" ] || fail "Git probe touched the adopter ($probe_case)"
     done
     git config --local --unset core.hooksPath
-    git_guard_enable "$probe_project" &&
-      [ "$(git config --local --get core.hooksPath)" = scripts/git-hooks ] \
-      || fail 'could not enable the Git hook through a directory alias'
+    git_guard_enable "$probe_project" > "$TMP/alias-enable.out" 2>&1 \
+      || { cat "$TMP/alias-enable.out" >&2; fail 'could not enable the Git hook through a directory alias'; }
+    git config --local --get core.hooksPath >/dev/null && fail 'the directory alias enable set core.hooksPath'
+    git_guard_probe "$probe_project" || fail 'the Git hook probe rejected the prek hooks behind a directory alias'
     # Reuse the upgraded files with the twin's original registrations to
     # exercise failed activation and an unproven custom hooks path.
     # shellcheck source=scripts/lib/guard-migration.sh

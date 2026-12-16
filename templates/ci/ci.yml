@@ -157,11 +157,25 @@ jobs:
           tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/shellcheck-$SHELLCHECK_VERSION" >> "$GITHUB_PATH"
 
+      # prek installs the Git hooks. Pin the version and the archive checksum, as for
+      # ShellCheck.
+      - name: Install pinned prek
+        env:
+          PREK_VERSION: v0.6.1
+          PREK_SHA256: 438cfd5f6d9eb0e9159c62132e45bd988d352858ee60a0dc2d5edb47729d512e
+        run: |
+          archive="prek-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/j178/prek/releases/download/$PREK_VERSION/$archive"
+          echo "$PREK_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/prek-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+
       - name: Fast gate (type-check + lint)
         run: make check
       - name: Repo-scope scaffold doctor
         run: |
-          git config --get core.hooksPath >/dev/null || git config --local core.hooksPath scripts/git-hooks
+          prek install --scope repo -t pre-commit -t pre-push
           scripts/doctor.sh --check --scope repo --skip-make-check
       - name: Test suite
         if: ${{ !github.event.pull_request.draft }}
