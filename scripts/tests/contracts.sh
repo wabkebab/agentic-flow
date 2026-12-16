@@ -664,6 +664,146 @@ BODY
 )
 wall_ceiling_tests
 
+# The pre-push hook maps pushed paths to self-test groups through config/test-groups.tsv.
+test_groups_tests() (
+  local fixture="$TMP/test-groups" hook="$ROOT/scripts/git-hooks/pre-push-groups" status
+  mkdir -p "$fixture/scripts" "$fixture/config"
+  cat > "$fixture/scripts/self-test.sh" <<'STUB'
+#!/usr/bin/env bash
+SELF_TEST_GROUPS="alpha beta gamma"
+printf '%s\n' "$*" >> "$AGENTIC_PROJECT_ROOT/ran"
+[ "$2" != "${STUB_FAIL:-}" ]
+STUB
+  chmod +x "$fixture/scripts/self-test.sh"
+  printf 'alpha\t100\nalpha:tag\t999\nbeta\t150\ngamma\t200\n' > "$fixture/config/ceilings"
+  printf '# comment\n\nsrc/\talpha\nsrc/deep/\tbeta\nsrc/deep/one.sh\tgamma\nshared/\t*\nbig/\tbeta gamma\n' \
+    > "$fixture/config/table"
+  hook_run() { # <env assignments...> -- <paths>; the fixture holds the table, ceilings and stub
+    cp "$fixture/config/ceilings" "$fixture/config/test-wall-ceilings.tsv"
+    cp "$fixture/config/table" "$fixture/config/test-groups.tsv"
+    rm -f "$fixture/ran"
+    status=0
+    AGENTIC_PROJECT_ROOT="$fixture" "$hook" "$@" > "$fixture/out" 2> "$fixture/err" || status=$?
+  }
+  ran_is() { # <expected lines>
+    [ "$(cat "$fixture/ran" 2>/dev/null || true)" = "$1" ]
+  }
+
+  AGENTIC_PROJECT_ROOT=$ROOT "$hook" --check > "$fixture/out" 2>&1 \
+    || { cat "$fixture/out" >&2; fail 'the shipped config/test-groups.tsv failed validation'; }
+  hook_run src/a.sh
+  { [ "$status" -eq 0 ] && ran_is '--only alpha'; } || fail 'a narrow path did not run exactly its group'
+  hook_run src/deep/x.sh
+  { [ "$status" -eq 0 ] && ran_is '--only beta'; } || fail 'the longest directory prefix did not win'
+  hook_run src/deep/one.sh
+  { [ "$status" -eq 0 ] && ran_is '--only gamma'; } || fail 'an exact file row did not beat its directory row'
+  hook_run ./src/a.sh
+  ran_is '--only alpha' || fail 'a ./ path did not map'
+  hook_run docs/x.md
+  { [ "$status" -eq 0 ] && [ ! -e "$fixture/ran" ] && [ ! -s "$fixture/out" ]; } \
+    || fail 'a path with no row ran a group or printed output'
+  hook_run
+  { [ "$status" -eq 0 ] && [ ! -e "$fixture/ran" ]; } || fail 'a push with no paths ran a group'
+  hook_run src/a.sh src/deep/x.sh
+  { [ "$status" -eq 0 ] && ran_is $'--only alpha\n--only beta'; } \
+    || fail 'two groups did not run in path order, or group:tag rows counted toward the cap'
+  hook_run shared/x.sh src/a.sh
+  { [ "$status" -eq 0 ] && [ ! -e "$fixture/ran" ] &&
+    grep -Fxq 'pre-push: broad change (shared/x.sh); CI runs the full suite' "$fixture/out"; } \
+    || fail 'a broad path did not skip the groups with its message'
+  hook_run big/x
+  { [ "$status" -eq 0 ] && [ ! -e "$fixture/ran" ] &&
+    grep -Fxq 'pre-push: groups beta gamma need 350 CI seconds (cap 300); CI runs them' "$fixture/out"; } \
+    || fail 'a group set above the cap ran groups or omitted its message'
+  STUB_FAIL=beta hook_run src/a.sh src/deep/x.sh
+  { [ "$status" -ne 0 ] && grep -Fq 'group beta failed' "$fixture/err"; } \
+    || fail 'a failing selected group did not fail the hook'
+  STUB_FAIL=alpha hook_run src/a.sh src/deep/x.sh
+  { [ "$status" -ne 0 ] && ran_is '--only alpha'; } || fail 'the hook kept running groups after a failure'
+
+  printf 'x/\tdelta\n' >> "$fixture/config/table"
+  hook_run src/a.sh
+  { [ "$status" -ne 0 ] && [ ! -e "$fixture/ran" ] && grep -Fq "unknown group 'delta'" "$fixture/err"; } \
+    || fail 'the hook accepted a group missing from SELF_TEST_GROUPS'
+  printf 'x/\tgamma\n' > "$fixture/config/table"
+  grep -v '^gamma' "$fixture/config/ceilings" > "$fixture/config/ceilings.new"
+  mv "$fixture/config/ceilings.new" "$fixture/config/ceilings"
+  hook_run src/a.sh
+  { [ "$status" -ne 0 ] && [ ! -e "$fixture/ran" ] && grep -Fq "group 'gamma' has no ceiling" "$fixture/err"; } \
+    || fail 'the hook accepted a group without a wall-time ceiling'
+  printf 'alpha:tag\t999\nalpha\t100\n' > "$fixture/config/ceilings"
+  printf 'x/\talpha\nx/\tbeta\n' > "$fixture/config/table"
+  hook_run --check
+  { [ "$status" -ne 0 ] && grep -Fq "duplicate prefix 'x/'" "$fixture/err"; } \
+    || fail 'validation accepted a duplicate prefix'
+  printf 'x/\n' > "$fixture/config/table"
+  hook_run --check
+  { [ "$status" -ne 0 ] && grep -Fq "expected '<prefix><TAB><groups>'" "$fixture/err"; } \
+    || fail 'validation accepted a row without groups'
+  printf 'x/\talpha:tag\n' > "$fixture/config/table"
+  hook_run --check
+  { [ "$status" -ne 0 ] && grep -Fq "unknown group 'alpha:tag'" "$fixture/err"; } \
+    || fail 'validation accepted a group:tag key as a group'
+
+  printf 'x/\talpha\n' > "$fixture/config/table"
+  for missing in config/test-groups.tsv config/test-wall-ceilings.tsv scripts/self-test.sh; do
+    hook_run --check
+    rm "$fixture/$missing"
+    AGENTIC_PROJECT_ROOT="$fixture" "$hook" --check > "$fixture/out" 2> "$fixture/err" && status=0 || status=$?
+    { [ "$status" -ne 0 ] && grep -Fq "cannot read $fixture/$missing" "$fixture/err"; } \
+      || fail "validation did not report the missing $missing"
+    cp "$fixture/config/ceilings" "$fixture/config/test-wall-ceilings.tsv"
+    printf '#!/usr/bin/env bash\nSELF_TEST_GROUPS="alpha"\n' > "$fixture/scripts/self-test.sh"
+  done
+  printf '#!/usr/bin/env bash\n' > "$fixture/scripts/self-test.sh"
+  printf 'x/\talpha\n' > "$fixture/config/test-groups.tsv"
+  AGENTIC_PROJECT_ROOT="$fixture" "$hook" --check > "$fixture/out" 2> "$fixture/err" && status=0 || status=$?
+  { [ "$status" -ne 0 ] && grep -Fq 'no SELF_TEST_GROUPS line' "$fixture/err"; } \
+    || fail 'validation accepted a self-test.sh without a group list'
+)
+
+# The docs-index pre-commit hook mirrors the docs gate in `make check`.
+docs_index_hook_tests() (
+  local fixture="$TMP/docs-index-hook" hook="$ROOT/scripts/git-hooks/docs-index" status
+  mkdir -p "$fixture/scripts"
+  cat > "$fixture/scripts/docs-index.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s %s\n' "${0##*/}" "$*" >> "$AGENTIC_PROJECT_ROOT/calls"
+[ "${STUB_FAIL:-}" != "${0##*/}" ]
+STUB
+  cp "$fixture/scripts/docs-index.sh" "$fixture/scripts/check-memory-index.sh"
+  cat > "$fixture/scripts/shell-inventory.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$2" = docs ] || exit 2
+[ "$STUB_SCOPE" != fail ] || exit 1
+echo "$STUB_SCOPE"
+STUB
+  chmod +x "$fixture/scripts/"*.sh
+  docs_hook_run() { # <scope state: active, inactive or fail>
+    rm -f "$fixture/calls"
+    status=0
+    STUB_SCOPE=$1 AGENTIC_PROJECT_ROOT="$fixture" "$hook" > "$fixture/out" 2> "$fixture/err" || status=$?
+  }
+  docs_hook_run active
+  { [ "$status" -eq 0 ] && [ "$(cat "$fixture/calls")" = $'docs-index.sh --check\ncheck-memory-index.sh ' ]; } \
+    || fail 'the docs-index hook did not run both checks for an active docs scope'
+  docs_hook_run inactive
+  { [ "$status" -eq 0 ] && [ "$(cat "$fixture/calls")" = 'check-memory-index.sh ' ]; } \
+    || fail 'the docs-index hook ran the docs index outside the docs scope'
+  STUB_FAIL=docs-index.sh docs_hook_run active
+  { [ "$status" -ne 0 ] && [ "$(cat "$fixture/calls")" = 'docs-index.sh --check' ]; } \
+    || fail 'the docs-index hook ignored a stale docs index'
+  STUB_FAIL=check-memory-index.sh docs_hook_run inactive
+  [ "$status" -ne 0 ] || fail 'the docs-index hook ignored a broken memory index'
+  docs_hook_run fail
+  { [ "$status" -ne 0 ] && [ ! -e "$fixture/calls" ] && grep -Fq 'cannot read the docs scope' "$fixture/err"; } \
+    || fail 'the docs-index hook ran checks after the scope query failed'
+)
+if [ -f "$ROOT/scripts/export.sh" ]; then
+  test_groups_tests
+  docs_index_hook_tests
+fi
+
 # Scenario 10: exercise the full dispatcher with small, independent shard bodies.
 parallel_shard_tests() (
   local fixture="$TMP/parallel-shards" status=0 group shard count selection actual expected runner i
@@ -718,7 +858,7 @@ record_fixture() {
       wait
       ;;
     budget:export|budget:contracts|budget:hooks)
-      for ((i=0; i<90; i++)); do measure_event fixture_file_copy; done
+      for ((i=0; i<130; i++)); do measure_event fixture_file_copy; done
       ;;
   esac
   echo "fixture shard $shard finished"
@@ -762,7 +902,7 @@ SHARD_PROBE
   git -C "$fixture" init -q
   : > "$fixture/scripts/export.sh"
   parallel_probe 1 budget --jobs 2
-  grep -q "full mode made 270 fixture file copies; limit $(fixture_budget_limit full)" "$fixture/out" || fail 'parallel dispatcher missed the combined copy budget'
+  grep -q "full mode made 390 fixture file copies; limit $(fixture_budget_limit full)" "$fixture/out" || fail 'parallel dispatcher missed the combined copy budget'
   [ "$(cost_count "$fixture/events" source_snapshot_copy)" -eq 1 ] || fail 'parallel dispatcher duplicated the source snapshot'
 
   expected='export contracts upgrade hooks plan-to-issues lifecycle stations/launch stations/verify stations/handoff stations/packet controller/launch controller/ship controller/andon controller/ledger controller/recovery controller/boundary controller/failure controller/limits controller/status '
@@ -1632,6 +1772,16 @@ if [ -f "$ROOT/scripts/export.sh" ]; then
     || { cat "$TMP/inventory-adopter.out" >&2; fail "recordless adopter syntax gate failed"; }
   (cd "$inventory_adopter" && make check) > "$TMP/inventory-adopter-check.out" 2>&1 \
     || { cat "$TMP/inventory-adopter-check.out" >&2; fail "recordless adopter make check failed"; }
+  cmp -s "$ROOT/templates/harness/.pre-commit-config.yaml" "$inventory_adopter/.pre-commit-config.yaml" \
+    || fail 'the export did not carry the template .pre-commit-config.yaml'
+  if cmp -s "$ROOT/.pre-commit-config.yaml" "$inventory_adopter/.pre-commit-config.yaml"; then
+    fail 'the export carried the source .pre-commit-config.yaml'
+  fi
+  [ -x "$inventory_adopter/scripts/git-hooks/docs-index" ] \
+    || fail 'the export did not carry the executable docs-index hook'
+  for source_only in scripts/git-hooks/pre-push-groups config/test-groups.tsv; do
+    [ ! -e "$inventory_adopter/$source_only" ] || fail "the export carried the source-only file $source_only"
+  done
   # Excluded destinations remain absent; deleting an active destination must fail by name.
   [ ! -e "$inventory_adopter/.codex/hooks.json" ] \
     || fail "inventory fixture unexpectedly installed excluded scope"

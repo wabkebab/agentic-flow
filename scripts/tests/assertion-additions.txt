@@ -1403,3 +1403,43 @@ fail	'the reported prek uninstall command failed'
 fail	'the reported prek uninstall command left the Git hooks registered'
 fail	'init succeeded without prek'
 fail	'init wrote the target before it stopped for a missing prek'
+docs_hook_run	active
+docs_hook_run	fail
+docs_hook_run	inactive
+fail	"the export carried the source-only file $source_only"
+fail	"validation did not report the missing $missing"
+fail	'a ./ path did not map'
+fail	'a broad path did not skip the groups with its message'
+fail	'a failing selected group did not fail the hook'
+fail	'a group set above the cap ran groups or omitted its message'
+fail	'a narrow path did not run exactly its group'
+fail	'a path with no row ran a group or printed output'
+fail	'a push with no paths ran a group'
+fail	'an exact file row did not beat its directory row'
+fail	'the docs-index hook did not run both checks for an active docs scope'
+fail	'the docs-index hook ignored a broken memory index'
+fail	'the docs-index hook ignored a stale docs index'
+fail	'the docs-index hook ran checks after the scope query failed'
+fail	'the docs-index hook ran the docs index outside the docs scope'
+fail	'the export carried the source .pre-commit-config.yaml'
+fail	'the export did not carry the executable docs-index hook'
+fail	'the export did not carry the template .pre-commit-config.yaml'
+fail	'the hook accepted a group missing from SELF_TEST_GROUPS'
+fail	'the hook accepted a group without a wall-time ceiling'
+fail	'the hook kept running groups after a failure'
+fail	'the longest directory prefix did not win'
+fail	'the shipped config/test-groups.tsv failed validation'
+fail	'two groups did not run in path order, or group:tag rows counted toward the cap'
+fail	'validation accepted a duplicate prefix'
+fail	'validation accepted a group:tag key as a group'
+fail	'validation accepted a row without groups'
+fail	'validation accepted a self-test.sh without a group list'
+hook_run	--check
+hook_run	./src/a.sh
+hook_run	big/x
+hook_run	docs/x.md
+hook_run	shared/x.sh src/a.sh
+hook_run	src/a.sh
+hook_run	src/a.sh src/deep/x.sh
+hook_run	src/deep/one.sh
+hook_run	src/deep/x.sh

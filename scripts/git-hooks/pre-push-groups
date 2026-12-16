@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# pre-push-groups — run the self-test groups that cover the pushed paths, when they are cheap.
+#
+# Usage:
+#   scripts/git-hooks/pre-push-groups <path>...   map the paths with config/test-groups.tsv
+#   scripts/git-hooks/pre-push-groups --check     validate config/test-groups.tsv only
+#
+# A broad path (a * row) or a group set above the cap leaves the work to CI and exits 0.
+# Otherwise each selected group runs as `scripts/self-test.sh --only <group>`.
+set -euo pipefail
+
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$self_dir/../.." && pwd -P)}
+TABLE="$ROOT/config/test-groups.tsv"
+CEILINGS="$ROOT/config/test-wall-ceilings.tsv"
+SELF_TEST="$ROOT/scripts/self-test.sh"
+CAP_SECONDS=300
+
+die() {
+  echo "pre-push-groups: $*" >&2
+  exit 1
+}
+
+require_file() { # <path> <fix>
+  [ -f "$1" ] || die "cannot read $1. Fix: $2"
+}
+
+known_groups() {
+  sed -n 's/^SELF_TEST_GROUPS="\(.*\)"$/\1/p' "$SELF_TEST"
+}
+
+group_ceiling() { # <group>; prints nothing when the group has no row
+  awk -F'\t' -v group="$1" '$1 == group { print $2; exit }' "$CEILINGS"
+}
+
+validate_table() {
+  local known line_no=0 prefix groups group seen=$'\n'
+  require_file "$SELF_TEST" 'run from a checkout that has scripts/self-test.sh.'
+  require_file "$CEILINGS" 'restore config/test-wall-ceilings.tsv.'
+  require_file "$TABLE" 'restore config/test-groups.tsv.'
+  known=" $(known_groups) "
+  [ "$known" != '  ' ] || die "no SELF_TEST_GROUPS line in $SELF_TEST. Fix: restore the group list."
+  while IFS=$'\t' read -r prefix groups _rest || [ -n "$prefix" ]; do
+    line_no=$((line_no + 1))
+    case "$prefix" in ''|\#*) continue ;; esac
+    [ -n "$groups" ] || die "$TABLE:$line_no: expected '<prefix><TAB><groups>'. Fix: add the groups column."
+    case "$seen" in
+      *$'\n'"$prefix"$'\n'*) die "$TABLE:$line_no: duplicate prefix '$prefix'. Fix: merge the rows." ;;
+    esac
+    seen="$seen$prefix"$'\n'
+    [ "$groups" != '*' ] || continue
+    for group in $groups; do
+      case "$known" in
+        *" $group "*) ;;
+        *) die "$TABLE:$line_no: unknown group '$group'. Fix: use a name from SELF_TEST_GROUPS in scripts/self-test.sh, or *." ;;
+      esac
+      [ -n "$(group_ceiling "$group")" ] \
+        || die "$TABLE:$line_no: group '$group' has no ceiling. Fix: add '$group' to config/test-wall-ceilings.tsv."
+    done
+  done < "$TABLE"
+}
+
+map_paths() { # paths on stdin; prints "<path><TAB><groups>" for each path with a row
+  awk -F'\t' '
+    FNR == NR {
+      if ($1 !~ /^#/ && $1 != "" && NF >= 2) { prefix[++rows] = $1; groups[rows] = $2 }
+      next
+    }
+    {
+      path = $0
+      sub(/^\.\//, "", path)
+      best = 0
+      for (i = 1; i <= rows; i++) {
+        p = prefix[i]
+        if (length(p) > best && (path == p || (substr(p, length(p)) == "/" && index(path, p) == 1))) {
+          best = length(p)
+          selected = groups[i]
+        }
+      }
+      if (best) print path "\t" selected
+    }
+  ' "$TABLE" -
+}
+
+main() {
+  local path groups group selected="" total=0 ceiling
+  validate_table
+  if [ "${1:-}" = --check ]; then
+    echo "test-groups table ok."
+    return 0
+  fi
+  [ "$#" -gt 0 ] || return 0
+  while IFS=$'\t' read -r path groups; do
+    if [ "$groups" = '*' ]; then
+      echo "pre-push: broad change ($path); CI runs the full suite"
+      return 0
+    fi
+    for group in $groups; do
+      case " $selected " in *" $group "*) ;; *) selected="$selected $group" ;; esac
+    done
+  done < <(printf '%s\n' "$@" | map_paths)
+  [ -n "$selected" ] || return 0
+  for group in $selected; do
+    ceiling=$(group_ceiling "$group")
+    total=$((total + ceiling))
+  done
+  if [ "$total" -gt "$CAP_SECONDS" ]; then
+    echo "pre-push: groups${selected} need ${total} CI seconds (cap ${CAP_SECONDS}); CI runs them"
+    return 0
+  fi
+  for group in $selected; do
+    echo "pre-push: running group $group"
+    "$SELF_TEST" --only "$group" \
+      || die "group $group failed. Fix: run 'make test-one F=$group' and repair the failure."
+  done
+}
+
+main "$@"
