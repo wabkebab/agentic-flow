@@ -531,7 +531,7 @@ if [ -f "$ROOT/scripts/export.sh" ]; then
   else
     ci_app_key_tests
     ci_bookkeeping_check "$ci_active" "$ci_template" "$TMP/ci-bookkeeping"
-    ci_app_cache_tests "$ci_active" app-green test ship-gate app-green
+    ci_app_cache_tests "$ci_active" app-green test ship-gate lint app-green
     ci_app_cache_tests "$ci_template" app app
     ci_bad="$TMP/ci-invalid"
     mkdir -p "$ci_bad"
@@ -553,7 +553,7 @@ if [ -f "$ROOT/scripts/export.sh" ]; then
           ;;
         gate)
           ci_probe_active="$ci_bad/active"
-          sed 's/needs: \[changes, secrets-scan, test, ship-gate, app-green, docs\]/needs: [changes, secrets-scan, test, ship-gate, app-green]/' \
+          sed 's/needs: \[changes, secrets-scan, test, ship-gate, lint, app-green, docs\]/needs: [changes, secrets-scan, test, ship-gate, lint, app-green]/' \
             "$ci_active" > "$ci_probe_active"
           ci_expected='does not match its actual job set'
           ;;
@@ -1165,14 +1165,39 @@ SH
   printf '#!/usr/bin/env bash\n:\n' > "$GATE_FIX/scripts/probe.sh"
   gate_make "$gate_copy_limit" || { cat "$TMP/gate.out" >&2; fail 'ship-gate rejected a passing exported suite'; }
   grep -qx -- '--full --all-groups' "$TMP/gate.calls" || fail 'ship-gate did not run the exported full suite'
-  # CI runs the costly exported suite in its own job, parallel to everyday tests.
+  # CI runs the costly exported suite and the shell lint in their own parallel jobs.
   awk '/^  [^ ]/ { job=$1 }
-    job=="test:" && /run: make test$/ { test=1 }
-    job=="test:" && /make ship-gate/ { shared=1 }
-    job=="ship-gate:" && /run: make ship-gate$/ { gate=1 }
-    job=="app-green:" && /^    needs: \[changes, test, ship-gate\]$/ { green=1 }
-    END { exit !(test && gate && green && !shared) }' \
-    "$ROOT/.github/workflows/ci.yml" || fail 'CI must run make test and make ship-gate as separate jobs that app-green needs'
+    job=="test:" && /run: make test-suite$/ { test=1 }
+    job=="test:" && /make (ship-gate|lint)/ { shared=1 }
+    job=="ship-gate:" && /run: make ship-gate-suite$/ { gate=1 }
+    job=="ship-gate:" && /make lint/ { shared=1 }
+    job=="lint:" && /run: make lint$/ { lint=1 }
+    job=="app-green:" && /^    needs: \[changes, test, ship-gate, lint\]$/ { green=1 }
+    END { exit !(test && gate && lint && green && !shared) }' \
+    "$ROOT/.github/workflows/ci.yml" \
+    || fail 'CI must run make test-suite, make ship-gate-suite and make lint as separate jobs that app-green needs'
+  awk '/^  [^ ]/ { job=$1 }
+    job=="ci-gate:" && /^    needs: \[.*[ \[]lint[],]/ { needs=1 }
+    job=="ci-gate:" && /needs\.lint\.result/ { loop=1 }
+    END { exit !(needs && loop) }' \
+    "$ROOT/.github/workflows/ci.yml" || fail 'CI gate does not need and check the lint job'
+  # Local targets still lint: the suite runs first, then the lint. CI uses the suite-only targets.
+  make -n -C "$ROOT" test > "$TMP/make-test.dry" 2>&1 || fail 'make -n test failed'
+  grep -n -e 'self-test.sh --full' -e 'shell-inventory.sh --lint' "$TMP/make-test.dry" \
+    | sed 's/^[0-9]*://' > "$TMP/make-test.order"
+  [ "$(cat "$TMP/make-test.order")" = "scripts/self-test.sh --full
+scripts/shell-inventory.sh --lint" ] || fail 'make test does not run the suite and then the shell lint'
+  make -n -C "$ROOT" test-suite > "$TMP/make-suite.dry" 2>&1 || fail 'make -n test-suite failed'
+  grep -q 'self-test.sh --full' "$TMP/make-suite.dry" \
+    || fail 'make test-suite does not run only the suite'
+  if grep -q 'shell-inventory.sh --lint' "$TMP/make-suite.dry"; then
+    fail 'make test-suite does not run only the suite'
+  fi
+  make -n -C "$ROOT" ship-gate > "$TMP/make-ship.dry" 2>&1 || fail 'make -n ship-gate failed'
+  grep -n -e 'self-test.sh --ship-gate' -e 'shell-inventory.sh --lint' "$TMP/make-ship.dry" \
+    | sed 's/^[0-9]*://' > "$TMP/make-ship.order"
+  [ "$(cat "$TMP/make-ship.order")" = "scripts/self-test.sh --ship-gate
+scripts/shell-inventory.sh --lint" ] || fail 'make ship-gate does not run the exported suite and then the shell lint'
   grep -q '^#ship-gate:' "$ROOT/templates/harness/Makefile" \
     || fail 'template Makefile does not document the optional ship-gate target'
 
