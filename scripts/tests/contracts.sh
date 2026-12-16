@@ -465,7 +465,8 @@ ci_app_cache_tests() ( # <workflow> <job holding the green-result steps> <ci-gat
     || fail "$workflow restores a cache entry with the wrong key"
   grep -Fxq "          key: app-green-v1-\${{ needs.changes.outputs.app_key }}" <<< "$save" \
     || fail "$workflow saves a cache entry with the wrong key"
-  grep -Fxq "        if: success() && steps.app_green.outcome == 'success'" <<< "$save" \
+  grep -Eq "^        if: success\(\) && steps\.app_green\.outcome == 'success'( && !github\.event\.pull_request\.draft)?$" \
+    <<< "$save" \
     || fail "$workflow could save after an App failure"
   awk -v job="  $green_job:" '/^  [^ ]/ { app=($0==job) }
     app && /^      - name:/ { before=last; last=$0 }
@@ -1217,6 +1218,33 @@ SH
     job=="ci-gate:" && /needs\.lint\.result/ { loop=1 }
     END { exit !(needs && loop) }' \
     "$ROOT/.github/workflows/ci.yml" || fail 'CI gate does not need and check the lint job'
+  # A draft PR runs only the fast tier; `ready_for_review` starts the suites.
+  for workflow in "$ROOT/.github/workflows/ci.yml" "$ROOT/templates/ci/ci.yml"; do
+    grep -Eq '^    types: \[.*ready_for_review.*\]$' "$workflow" \
+      || fail "$workflow does not trigger on ready_for_review"
+    if grep -Eq '^  pull_request_review' "$workflow"; then
+      fail "$workflow triggers on pull_request_review"
+    fi
+  done
+  awk '/^  [^ ]/ { job=$1 }
+    /^    if:/ && /!github\.event\.pull_request\.draft/ { guarded[job]=1 }
+    END { exit !(guarded["test:"] && guarded["ship-gate:"] && guarded["app-green:"]) }' \
+    "$ROOT/.github/workflows/ci.yml" \
+    || fail 'CI test, ship-gate and app-green jobs do not skip draft pull requests'
+  awk '/^  [^ ]/ { job=$1 }
+    /^        run: make check$/ { count++; if (job=="lint:") inlint=1 }
+    END { exit !(count==1 && inlint) }' \
+    "$ROOT/.github/workflows/ci.yml" \
+    || fail 'CI must run make check exactly once, in the lint job'
+  awk '/^  [^ ]/ { job=$1 }
+    job=="app:" && /^      - name:/ { step=$0 }
+    job=="app:" && /^        if:/ && /!github\.event\.pull_request\.draft/ { guarded[step]=1 }
+    job=="app:" && /^        run: make check$/ { check=step }
+    END { exit !(check != "" && !guarded[check] && guarded["      - name: Test suite"] \
+      && guarded["      - name: Build"] && guarded["      - name: Record green App result"] \
+      && guarded["      - name: Save green App result"]) }' \
+    "$ROOT/templates/ci/ci.yml" \
+    || fail 'template CI must skip make test, make build and the green record on drafts, but not make check'
   # Local targets still lint: the suite runs first, then the lint. CI uses the suite-only targets.
   make -n -C "$ROOT" test > "$TMP/make-test.dry" 2>&1 || fail 'make -n test failed'
   grep -n -e 'self-test.sh --full' -e 'shell-inventory.sh --lint' "$TMP/make-test.dry" \
@@ -2128,8 +2156,8 @@ grep -q "only valid with --scope repo" "$TMP/doctor-skip-scope.err" \
   || fail "doctor skip-scope failure did not explain the constraint"
 
 # --skip-make-check means the caller already ran an equivalent gate, and `make check` runs
-# docs-index.sh --check first. CI ran `make check` and then doctor --skip-make-check, so the
-# same command ran twice against the same state — it cannot reach a different verdict.
+# docs-index.sh --check first. CI runs `make check` and doctor --skip-make-check on the same
+# state in one run, so a second docs check cannot reach a different verdict.
 AGENTIC_SELFTEST=1 "$ROOT/scripts/doctor.sh" --scope repo --skip-make-check \
   > "$TMP/doctor-skip-docs.out" 2>&1 \
   || fail "doctor rejected repo-scope --skip-make-check"

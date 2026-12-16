@@ -75,6 +75,10 @@ secrets-scan  (never filtered — always runs)
    runs `make lint` (ShellCheck) once. Local `make test` and `make ship-gate` run their
    suite and then the lint. A fourth job, `app-green`, saves the green result only after
    all three pass. `ci-gate` checks all of them.
+   A draft PR runs only the fast tier: `make check` and lint (in the `lint` job), the
+   secrets scan, and the docs index. A ready PR also runs the suites. Marking a draft
+   "ready for review" fires `ready_for_review`, which starts the suites. A draft never
+   writes the green cache.
 2. **Per-area jobs** run when their change flag is true. App also requires a cache miss
    or an unusable cache result.
 3. **`secrets-scan`** — scans the PR diff range (`base…head`) for **verified** leaked

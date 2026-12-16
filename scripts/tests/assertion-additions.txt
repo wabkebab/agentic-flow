@@ -1356,3 +1356,8 @@ fail	'make -n test-suite failed'
 fail	'make test-suite does not run only the suite'
 fail	'make -n ship-gate failed'
 fail	'make ship-gate does not run the exported suite and then the shell lint'
+fail	"$workflow does not trigger on ready_for_review"
+fail	"$workflow triggers on pull_request_review"
+fail	'CI test, ship-gate and app-green jobs do not skip draft pull requests'
+fail	'CI must run make check exactly once, in the lint job'
+fail	'template CI must skip make test, make build and the green record on drafts, but not make check'

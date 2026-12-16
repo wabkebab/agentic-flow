@@ -14,6 +14,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -113,10 +114,11 @@ jobs:
   # ── The gate itself ──────────────────────────────────────────────────────────
   # Steps stay thin and call Make targets: CI green must mean the same thing as
   # local green. If something here can't be a Make target, the Makefile is incomplete.
+  # A draft PR skips the two suites. `ready_for_review` starts them.
   test:
     name: App tests
     needs: changes
-    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.app_cached != 'true'
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.app_cached != 'true' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -165,8 +167,6 @@ jobs:
           jq --version
           shellcheck --version | sed -n '1,2p'
 
-      - name: Fast gate (type-check + lint)
-        run: make check
       - name: Repo-scope scaffold doctor
         run: |
           git config --get core.hooksPath >/dev/null || git config --local core.hooksPath scripts/git-hooks
@@ -179,7 +179,7 @@ jobs:
   ship-gate:
     name: Exported-layout suite
     needs: changes
-    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.app_cached != 'true'
+    if: needs.changes.outputs.app == 'true' && needs.changes.outputs.app_cached != 'true' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -231,9 +231,10 @@ jobs:
       - name: Exported-layout suite
         run: make ship-gate-suite
 
-  # The ShellCheck lint runs once per CI run, in parallel with the two suites.
+  # The fast checks (`make check`, then ShellCheck lint) run once per CI run, also on
+  # drafts, in parallel with the two suites.
   lint:
-    name: Shell lint
+    name: Fast checks and lint
     needs: changes
     if: needs.changes.outputs.app == 'true' && needs.changes.outputs.app_cached != 'true'
     runs-on: ubuntu-24.04
@@ -281,14 +282,17 @@ jobs:
           jq --version
           shellcheck --version | sed -n '1,2p'
 
+      - name: Fast gate (type-check + lint)
+        run: make check
       - name: Shell lint
         run: make lint
 
   # All three gate jobs must pass before the green result is cached.
+  # A draft never writes the green cache: its suites did not run.
   app-green:
     name: Record green App result
     needs: [changes, test, ship-gate, lint]
-    if: needs.changes.outputs.app_key != '' && needs.test.result == 'success' && needs.ship-gate.result == 'success' && needs.lint.result == 'success'
+    if: needs.changes.outputs.app_key != '' && !github.event.pull_request.draft && needs.test.result == 'success' && needs.ship-gate.result == 'success' && needs.lint.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
