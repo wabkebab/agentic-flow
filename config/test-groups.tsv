@@ -1,0 +1,50 @@
+# path prefix	groups (space-separated, or * for broad)
+# The longest matching prefix wins. A prefix that ends in / matches a directory.
+# Any other prefix matches one file. A path with no row selects no group.
+# Every group must be in SELF_TEST_GROUPS and in config/test-wall-ceilings.tsv.
+# A * row selects every group, so the pre-push hook leaves it to CI.
+scripts/tests/export.sh	export
+scripts/tests/contracts.sh	contracts
+scripts/tests/upgrade.sh	upgrade
+scripts/tests/hooks.sh	hooks
+scripts/tests/plan-to-issues.sh	plan-to-issues
+scripts/tests/lifecycle.sh	lifecycle
+scripts/tests/stations.sh	stations
+scripts/tests/controller.sh	controller
+scripts/tests/assertion-additions.txt	contracts
+scripts/tests/assertion-messages.txt	contracts
+scripts/tests/assertion-messages.pl	contracts
+scripts/tests/fixtures/stations/	stations
+scripts/tests/fixtures/controller/	controller
+scripts/tests/helpers.sh	*
+scripts/tests/	*
+scripts/plan-to-issues.sh	plan-to-issues
+scripts/lifecycle-status.sh	lifecycle plan-to-issues
+scripts/lib/staged-secrets.sh	hooks
+scripts/git-hooks/pre-commit	hooks
+scripts/git-hooks/pre-push-groups	contracts
+scripts/git-hooks/docs-index	contracts
+scripts/hooks/	hooks
+scripts/lib/	*
+scripts/agentic-flow	*
+scripts/self-test.sh	*
+scripts/	*
+config/test-groups.tsv	contracts
+config/test-wall-ceilings.tsv	contracts
+config/test-budgets.tsv	contracts
+config/payload.tsv	*
+config/	*
+templates/	*
+profiles/	export
+.claude/	*
+.codex/	*
+.agents/	*
+.opencode/	*
+.github/	contracts
+.pre-commit-config.yaml	hooks
+Makefile	contracts
+CLAUDE.md	contracts
+AGENTS.md	contracts
+METHODOLOGY.md	contracts
+ADOPTION.md	contracts
+docs/reference/	contracts

@@ -384,6 +384,10 @@ load_wall_ceilings() {
 }
 WALL_CEILINGS=$(load_wall_ceilings) || exit 1
 FIXTURE_BUDGETS=$(load_test_limits config/test-budgets.tsv 'fixture copy budget' 'fixtures.fast fixtures.full fixtures.exported' budget) || exit 1
+# The source checkout maps paths to groups for the pre-push hook; adopters have no table.
+if [ -x "$ROOT/scripts/git-hooks/pre-push-groups" ]; then
+  "$ROOT/scripts/git-hooks/pre-push-groups" --check > /dev/null || exit 1
+fi
 case "$BUDGET_WALL_SCALE" in
   1|1.0) ;;
   *) WALL_CEILINGS=$(perl -MMath::BigRat -pe '

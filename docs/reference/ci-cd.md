@@ -78,6 +78,16 @@ secrets-scan  (never filtered — always runs)
    The `test` and `ship-gate` jobs install a checksum-pinned `prek`, as for ShellCheck.
    The `test` job runs `prek install --scope repo -t pre-commit -t pre-push` before the
    repo-scope doctor, so the doctor probe sees the Git hooks.
+   The Git hooks come from `.pre-commit-config.yaml`:
+   - `secret-scan` (pre-commit) scans the staged diff.
+   - `docs-index` (pre-commit, for staged `docs/` paths) runs the docs index and memory
+     index checks of `make check`.
+   - `make-check` (pre-push) runs `make check`.
+   - In this repository only, `shellcheck` (pre-commit) lints the staged shell files, except
+     `scripts/tests/controller.sh`, which CI lints. `test-groups` (pre-push) maps the
+     pushed paths to self-test groups with `config/test-groups.tsv`. It runs those groups
+     when their `config/test-wall-ceilings.tsv` seconds add up to 300 or less. For a broad
+     path or a larger sum, it leaves the groups to CI.
    A draft PR runs only the fast tier: `make check` and lint (in the `lint` job), the
    secrets scan, and the docs index. A ready PR also runs the suites. Marking a draft
    "ready for review" fires `ready_for_review`, which starts the suites. A draft never

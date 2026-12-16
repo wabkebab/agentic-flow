@@ -73,7 +73,9 @@ you treat the adoption as complete.
 In a Git checkout, `init.sh` runs `prek install --scope repo -t pre-commit -t pre-push`.
 The hooks live in the shared repository configuration, so every worktree runs them.
 The hooks come from `.pre-commit-config.yaml`. The `secret-scan` hook there runs the
-staged-secret scan. `init.sh` stops with an install instruction when `prek` is missing.
+staged-secret scan. The `docs-index` hook checks the docs index when you stage a `docs/`
+path. The `make-check` hook runs `make check` at every push. `init.sh` stops with an
+install instruction when `prek` is missing.
 If you used the low-level exporter or ran `git init` after adoption, install the hooks
 before committing.
 

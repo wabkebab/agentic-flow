@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# docs-index — pre-commit docs checks, the same as `make check` runs for the docs scope.
+# Runs docs-index.sh --check when the docs scope is active, then check-memory-index.sh.
+set -euo pipefail
+
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$self_dir/../.." && pwd -P)}
+cd "$ROOT"
+
+scope=$(scripts/shell-inventory.sh --scope-state docs) || {
+  echo "docs-index hook: cannot read the docs scope. Fix: run scripts/shell-inventory.sh --scope-state docs." >&2
+  exit 1
+}
+if [ "$scope" = active ]; then
+  scripts/docs-index.sh --check
+fi
+scripts/check-memory-index.sh
