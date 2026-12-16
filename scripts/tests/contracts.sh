@@ -665,7 +665,7 @@ wall_ceiling_tests
 
 # Scenario 10: exercise the full dispatcher with small, independent shard bodies.
 parallel_shard_tests() (
-  local fixture="$TMP/parallel-shards" status=0 group shard count selection actual expected
+  local fixture="$TMP/parallel-shards" status=0 group shard count selection actual expected runner i
   mkdir -p "$fixture/scripts/tests" "$fixture/bin" "$fixture/roots"
   link_test_budgets "$fixture"
   cat "$ROOT/scripts/self-test.sh" > "$fixture/scripts/self-test.sh"
@@ -711,6 +711,11 @@ record_fixture() {
       done
       ;;
     failure:hooks) fail 'injected hooks shard failure' ;;
+    hang:hooks)
+      sleep 300 &
+      echo "$!" > "$ROOT/hang-child"
+      wait
+      ;;
     budget:export|budget:contracts|budget:hooks)
       for ((i=0; i<80; i++)); do measure_event fixture_file_copy; done
       ;;
@@ -771,6 +776,37 @@ SHARD_PROBE
         || fail "parallel shards shared a fixture directory or process (field $group)"
     done
   done
+  # A shard that outlives three times its wall ceiling is killed with its children.
+  rm -f "$fixture/config/test-wall-ceilings.tsv" "$fixture/hang-child"
+  awk -F '\t' -v OFS='\t' '$1 == "hooks" { $2 = 1 } { print }' \
+    "$ROOT/config/test-wall-ceilings.tsv" > "$fixture/config/test-wall-ceilings.tsv"
+  parallel_probe 1 hang --jobs 2
+  grep -q 'self-test failed: shard hooks exceeded its hard limit of 3 seconds (3 x wall ceiling 1)' "$fixture/out" \
+    || fail 'parallel dispatcher did not report the hard limit of a hung shard'
+  grep -q 'fixture shard hooks started' "$fixture/out" || fail 'parallel dispatcher dropped the partial log of a hung shard'
+  grep -q 'fixture shard controller/status finished' "$fixture/out" || fail 'parallel dispatcher stopped after a hung shard'
+  [ -s "$fixture/hang-child" ] || fail 'hung shard fixture did not start a child'
+  ! kill -0 "$(cat "$fixture/hang-child")" 2>/dev/null \
+    || fail 'parallel dispatcher left a child of a hung shard running'
+  # TERM to the runner must also stop shards, which run in their own sessions.
+  rm -f "$fixture/config/test-wall-ceilings.tsv" "$fixture/hang-child" "$fixture/roots/"*
+  awk -F '\t' -v OFS='\t' '$1 == "hooks" { $2 = 100 } { print }' \
+    "$ROOT/config/test-wall-ceilings.tsv" > "$fixture/config/test-wall-ceilings.tsv"
+  : > "$fixture/events"
+  PATH="$fixture/bin:$PATH" SHARD_PROBE=hang AGENTIC_TEST_JOBS='' AGENTIC_MEASURE_EVENTS="$fixture/events" \
+    "$fixture/scripts/self-test.sh" --full --jobs 2 > "$fixture/out" 2>&1 &
+  runner=$!
+  for ((i=0; i<300; i++)); do
+    [ -s "$fixture/hang-child" ] && break
+    sleep 0.1
+  done
+  [ -s "$fixture/hang-child" ] || fail 'hung shard fixture did not start a child before TERM'
+  kill -TERM "$runner"
+  status=0
+  wait "$runner" || status=$?
+  [ "$status" -ne 0 ] || fail 'parallel dispatcher exited zero after TERM'
+  ! kill -0 "$(cat "$fixture/hang-child")" 2>/dev/null \
+    || fail 'parallel dispatcher left a shard child running after TERM'
   for selection in 0 -1 '' 1x; do parallel_probe 2 invalid --jobs "$selection"; done
   parallel_probe 2 invalid --jobs
 )
