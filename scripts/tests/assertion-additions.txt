@@ -15,7 +15,7 @@ fail	"stations markers '$actual', expected '$1'"
 fail	"stations scenario block '$block' never executed"
 fail	"stations selector returned $status expected $expected: $(cat "$fixture/err")"
 fail	"unknown stations scenario block at call site: $2:$1"
-fail	'CI must run make test and make ship-gate as separate jobs that app-green needs'
+fail	'CI must run make test-suite, make ship-gate-suite and make lint as separate jobs that app-green needs'
 fail	'Codex home config.toml must stay empty'
 fail	'Codex home profile file differs from the installed profile'
 fail	'Makefile accepted an empty stations selector'
@@ -1349,3 +1349,10 @@ fail	'hung shard fixture did not start a child before TERM'
 fail	'parallel dispatcher exited zero after TERM'
 fail	'parallel dispatcher left a shard child running after TERM'
 fail	'parallel dispatcher stopped after a hung shard'
+fail	'CI gate does not need and check the lint job'
+fail	'make -n test failed'
+fail	'make test does not run the suite and then the shell lint'
+fail	'make -n test-suite failed'
+fail	'make test-suite does not run only the suite'
+fail	'make -n ship-gate failed'
+fail	'make ship-gate does not run the exported suite and then the shell lint'

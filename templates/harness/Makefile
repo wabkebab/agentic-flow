@@ -10,7 +10,7 @@
 # examples shown commented), so a fresh scaffold doesn't block work.
 
 # BEGIN SHARED SHELL GATE
-.PHONY: check test test-one build run help
+.PHONY: check test test-suite lint test-one build run help
 
 help:           ## list available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-10s %s\n",$$1,$$2}'
@@ -24,9 +24,13 @@ check:          ## fast sanity gate: harness checks + your type-check/lint. Run 
 	@scripts/check-action-pins.sh
 	@scripts/self-test.sh --fast
 
-test:           ## full test suite
+test: test-suite lint  ## full test suite, then shell lint
+
+test-suite:     ## full test suite without the shell lint
 	@scripts/self-test.sh --full
-	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck is required for 'make test' — install it (brew install shellcheck / apt-get install shellcheck)." >&2; exit 1; }
+
+lint:           ## ShellCheck on every inventoried shell file
+	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck is required for 'make lint' — install it (brew install shellcheck / apt-get install shellcheck)." >&2; exit 1; }
 	@scripts/shell-inventory.sh --lint
 # END SHARED SHELL GATE
 #	npm run test:run
