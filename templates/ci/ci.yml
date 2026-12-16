@@ -13,6 +13,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -114,6 +115,7 @@ jobs:
   # ── The gate itself ──────────────────────────────────────────────────────────
   # Steps stay thin and call Make targets: CI green must mean the same thing as
   # local green. If something here can't be a Make target, the Makefile is incomplete.
+  # A draft PR runs `make check` only. `ready_for_review` starts the test suite and build.
   app:
     name: App checks
     needs: changes
@@ -162,14 +164,16 @@ jobs:
           git config --get core.hooksPath >/dev/null || git config --local core.hooksPath scripts/git-hooks
           scripts/doctor.sh --check --scope repo --skip-make-check
       - name: Test suite
+        if: ${{ !github.event.pull_request.draft }}
         env:
           AGENTIC_BASE_REF: origin/${{ github.base_ref }}
         run: make test
       - name: Build
+        if: ${{ !github.event.pull_request.draft }}
         run: make build
       - name: Record green App result
         id: app_green
-        if: success() && needs.changes.outputs.app_key != ''
+        if: success() && needs.changes.outputs.app_key != '' && !github.event.pull_request.draft
         continue-on-error: true
         env:
           APP_CACHE_FILE: ${{ runner.temp }}/agentic-flow-app-green
@@ -177,7 +181,7 @@ jobs:
           printf '%s/%s/actions/runs/%s/attempts/%s\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$APP_CACHE_FILE"
       - name: Save green App result
-        if: success() && steps.app_green.outcome == 'success'
+        if: success() && steps.app_green.outcome == 'success' && !github.event.pull_request.draft
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
