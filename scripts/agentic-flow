@@ -461,7 +461,7 @@ upgrade_cmd() {
     migrate_guards "$source" "$root" "$PAYLOAD_ACTIVE_SCOPES" || guards_pending=true
   fi
 
-  if [ "$force" = false ] && find "$root" -type f -name '*.agentic-new*' -print -quit 2>/dev/null | grep -q .; then
+  if [ "$force" = false ] && find "$root" -type f -name '*.agentic-new*' -print -quit 2>/dev/null | grep . >/dev/null; then
     pending_count=1
   fi
   if [ "$guards_pending" = true ]; then
