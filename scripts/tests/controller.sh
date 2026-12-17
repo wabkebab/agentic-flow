@@ -1939,7 +1939,7 @@ MV
   absent fetch-failed
   PLAN_FAULT=template plan_cli 3 start write-failed
   absent write-failed
-  if git worktree list --porcelain | grep -Fq "$worktrees/write-failed"; then fail 'template failure left worktree metadata'; fi
+  if git worktree list --porcelain | grep -F "$worktrees/write-failed" >/dev/null; then fail 'template failure left worktree metadata'; fi
 
   git checkout -qb caller
   git commit --allow-empty -qm 'Caller-only work'
@@ -2282,7 +2282,7 @@ PLAN
   grep -q '^<!-- agentic-flow-transition:' "$CT_TMP/body" || fail 'controller wrote a bare transition'
   jq -n --rawfile body "$CT_TMP/body" --slurpfile verdict "$verdict" '
     ($body|contains($verdict[0].summary)) and ($body|contains($verdict[0].findings[0].text)) and
-    ($body|contains("Warnings: summary 2311 > 2000; findings[0].text 1500 > 1200"))' | grep -qx true || fail 'journal lost warning or verdict text'
+    ($body|contains("Warnings: summary 2311 > 2000; findings[0].text 1500 > 1200"))' | grep -x true >/dev/null || fail 'journal lost warning or verdict text'
   [ ! -s "$CT_TMP/diagnostic-body" ] || fail 'controller escalated below the pinned limit'
   CT_REPORT=$(printf '%s\n' "$CT_REPORT" | jq '.issues[0].replay.bounces=1')
   controller_decide '{"head":"fixture"}' || fail 'pinned bounce decision failed'
@@ -2481,7 +2481,7 @@ launch_tests() (
   [ ! -f "$C1/project/.agentic-flow-roles" ] || fail 'invalid set wrote project file'
   roles_cmd set reviewer claude --scope project || fail 'project set failed'
   printf '%s' "$ROLES_JSON" | jq -e '.[]|select(.station=="reviewer")|.cli=="claude" and .model=="-" and .effort=="-" and .profile=="config/stations/claude.settings.json" and .layer=="project"' >/dev/null || fail 'CLI change did not reset fields'
-  git -C "$C1/project" diff --cached --name-only | grep -Fxq .agentic-flow-roles || fail 'project assignment not staged'
+  git -C "$C1/project" diff --cached --name-only | grep -Fx .agentic-flow-roles >/dev/null || fail 'project assignment not staged'
   roles_cmd set reviewer codex || fail 'operator set failed'
   printf '%s' "$ROLES_JSON" | jq -e '.[]|select(.station=="reviewer")|.cli=="codex" and .layer=="operator"' >/dev/null || fail 'operator precedence wrong'
   roles_cmd unset reviewer || fail 'operator unset failed'
@@ -3755,7 +3755,7 @@ NOTIFY
       [ "$(grep -c '^Local evidence:' "$comment")" = 1 ] &&
       grep -Fxq 'Next: resolve the cause above, then run the clear command below.' "$comment" &&
       ! grep -E '^Local evidence:|^Next:|^To clear this hold, run:|^scripts/agentic-flow handoff ' "$comment" |
-        grep -Eq 'resume|decision\.md|/Users/|[<>]' || fail 'hold instructions were ambiguous or carried a host path'
+        grep -E 'resume|decision\.md|/Users/|[<>]' >/dev/null || fail 'hold instructions were ambiguous or carried a host path'
     c4_run_instruction "$instruction" || fail "posted hold-clear command failed: $(cat "$c4/handoff")"
     grep -Fxq "<!-- agentic-flow-hold-clear: id=$id" "$state/posted-$posted" &&
       ledger_read recovery | jq -e --arg id "$id" 'any(.[];.kind=="clear" and .hold==$id)' >/dev/null \
@@ -3888,7 +3888,7 @@ NOTIFY
   [ "$resume_instruction" = 'scripts/agentic-flow handoff 1 resume --as approver --body-file answer.md' ] &&
     [ "$(grep -c '^Next:' "$state/posted-1")" = 1 ] &&
     grep -Fxq "Local evidence: ledger/recovery.jsonl and ledger/runs/$run/ under the Git common dir's agentic-flow/" "$state/posted-1" &&
-    ! grep -E '^Local evidence:|^Next:|^scripts/agentic-flow handoff ' "$state/posted-1" | grep -Eq '/Users/|decision\.md|[<>]' \
+    ! grep -E '^Local evidence:|^Next:|^scripts/agentic-flow handoff ' "$state/posted-1" | grep -E '/Users/|decision\.md|[<>]' >/dev/null \
     || fail 'escalation instructions were ambiguous or carried a host path'
   printf 'Use the original behavior.\n' > "$project/answer.md"
   c4_run_instruction "$resume_instruction" || fail "posted resume command failed: $(cat "$c4/handoff")"
@@ -5135,7 +5135,7 @@ handoff_write_cache() {
 WAIT
   wait_reset() {
     export WAIT_FIXTURE=$1 AGENTIC_CONTROLLER_TESTING=1 AGENTIC_CONTROLLER_WAIT_BACKOFF_S=1
-    rm -f "$waiting/"* "$fixture/trace"
+    rm -f "${waiting:?}/"* "$fixture/trace"
     printf '1000\n' > "$waiting/clock"
     printf '0\n' > "$waiting/polls"
     : > "$waiting/sleeps"
