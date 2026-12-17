@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # GitHub adapter and single-machine transaction coordinator for the pure journal.
 # shellcheck disable=SC1091
-. "$(dirname "${BASH_SOURCE[0]}")/identity.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/workflow.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/journal.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/andon.sh"
+. "${BASH_SOURCE[0]%/*}/identity.sh"
+. "${BASH_SOURCE[0]%/*}/workflow.sh"
+. "${BASH_SOURCE[0]%/*}/journal.sh"
+. "${BASH_SOURCE[0]%/*}/andon.sh"
 
 handoff_metrics_row() { # number step issue-file replay-file; admitted events only
   jq -c --argjson n "$1" --arg step "$2" --slurpfile source "$3" '
@@ -194,8 +194,8 @@ handoff_project() { # number; always re-read immediately before projection, then
     current=$(printf '%s' "$HANDOFF_ISSUE" | jq -r '.labels.nodes[].name' | LC_ALL=C sort)
     remove=''
     while IFS= read -r label; do
-      if ! printf '%s\n' "$target" | grep -Fxq -- "$label"; then
-        if printf '%s\n' "$current" | grep -Fxq -- "$label"; then remove="${remove:+$remove,}$label"; fi
+      if ! grep -Fxq -- "$label" <<< "$target"; then
+        if grep -Fxq -- "$label" <<< "$current"; then remove="${remove:+$remove,}$label"; fi
       fi
     done < <(workflow_labels)
     expected=$( { printf '%s\n' "$current" | while IFS= read -r label; do
@@ -422,7 +422,7 @@ handoff_transaction() ( # transaction-local credentials, temporary files, lock a
   if [ "$event" != reconcile ]; then
     local event_role
     event_role=$(printf '%s\n' "$WORKFLOW_DATA" | awk -F '\t' -v t="$topology" -v e="$event" '$1=="transition"&&$2==t&&$3==e{print $4}' | sort -u)
-    printf '%s\n' "$event_role" | grep -Fxq -- "$role" || { handoff_error 'role differs from workflow'; return 3; }
+    grep -Fxq -- "$role" <<< "$event_role" || { handoff_error 'role differs from workflow'; return 3; }
     handoff_identity "$role" || { status=$?; [ "$status" -ne 7 ] || status=3; return "$status"; }
     latest_seq=$(printf '%s' "$HANDOFF_REPLAY" | jq .seq)
     local retry=false superseded=false

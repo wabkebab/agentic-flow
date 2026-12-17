@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Adapters supply trusted marker lines and separate Markdown inputs.
-JOURNAL_COMMENT_HELPER=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/journal-comment.pl
+JOURNAL_COMMENT_HELPER=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)/journal-comment.pl
 
 journal_render() ( # event subject markers facts run-marker result-file [owner reason checks-file diagnostic-file warnings-file]
   set -o pipefail

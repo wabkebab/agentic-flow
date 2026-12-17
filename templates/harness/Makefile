@@ -10,7 +10,7 @@
 # examples shown commented), so a fresh scaffold doesn't block work.
 
 # BEGIN SHARED SHELL GATE
-.PHONY: check test test-one build run help
+.PHONY: check test test-suite lint test-one build run help
 
 help:           ## list available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-10s %s\n",$$1,$$2}'
@@ -24,15 +24,19 @@ check:          ## fast sanity gate: harness checks + your type-check/lint. Run 
 	@scripts/check-action-pins.sh
 	@scripts/self-test.sh --fast
 
-test:           ## full test suite
+test: test-suite lint  ## full test suite, then shell lint
+
+test-suite:     ## full test suite without the shell lint
 	@scripts/self-test.sh --full
-	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck is required for 'make test' — install it (brew install shellcheck / apt-get install shellcheck)." >&2; exit 1; }
+
+lint:           ## ShellCheck on every inventoried shell file
+	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck is required for 'make lint' — install it (brew install shellcheck / apt-get install shellcheck)." >&2; exit 1; }
 	@scripts/shell-inventory.sh --lint
 # END SHARED SHELL GATE
 #	npm run test:run
 
 test-one:       ## one harness group: F=controller|stations supports S=tag[,tag]
-	@[ -n "$(F)" ] || { echo "usage: make test-one F=export|contracts|hooks|plan-to-issues|lifecycle|upgrade|stations|controller [S=tag[,tag] (controller: launch,ledger,recovery,ship,andon,status; stations: launch,packet,verify,handoff)]" >&2; exit 2; }
+	@[ -n "$(F)" ] || { echo "usage: make test-one F=export|contracts|hooks|plan-to-issues|lifecycle|upgrade|stations|controller [S=tag[,tag] (controller: launch,ledger,recovery,boundary,failure,limits,ship,andon,status; stations: launch,packet,verify,handoff)]" >&2; exit 2; }
 	@if [ "$(origin S)" = "command line" ]; then \
 	  { [ "$(F)" = controller ] || [ "$(F)" = stations ]; } || { echo "S= is valid only with F=controller or F=stations" >&2; exit 2; }; \
 	  scripts/self-test.sh --only "$(F)" --scenario "$(S)"; \

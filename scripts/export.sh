@@ -19,7 +19,8 @@
 # to overwrite (it will clobber filled-in recipes — be sure).
 set -euo pipefail
 
-SRC=$(cd "$(dirname "$0")/.." && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+SRC=$(cd "$self_dir/.." && pwd -P)
 . "$SRC/scripts/lib/payload-apply.sh"
 
 DRY=false

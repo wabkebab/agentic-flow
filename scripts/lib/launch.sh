@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Credential-free headless station launches. The caller owns the ledger.
 # shellcheck disable=SC1091
-. "$(dirname "${BASH_SOURCE[0]}")/roles.sh"
+. "${BASH_SOURCE[0]%/*}/roles.sh"
 # shellcheck source=scripts/lib/command-policy.sh
-. "$(dirname "${BASH_SOURCE[0]}")/command-policy.sh"
+. "${BASH_SOURCE[0]%/*}/command-policy.sh"
 
 launch_root() { git -C "$1" rev-parse --show-toplevel; }
 launch_error() { printf 'preflight: %s\n' "$*" >&2; return 6; }

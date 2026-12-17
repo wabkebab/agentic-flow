@@ -441,14 +441,15 @@ ci_job_step() { # <workflow> <job> <step name>
   ' "$1"
 }
 
-ci_app_cache_tests() (
-  local workflow=$1 checkout key restore report marker save body source result
+ci_app_cache_tests() ( # <workflow> <job holding the green-result steps> <ci-gate-enforced job>...
+  local workflow=$1 green_job=$2 gate_job checkout key restore report marker save body source result
+  shift 2
   checkout=$(ci_job_step "$workflow" changes Checkout)
   key=$(ci_job_step "$workflow" changes 'Compute App input key')
   restore=$(ci_job_step "$workflow" changes 'Restore green App result')
   report=$(ci_job_step "$workflow" changes 'Report reused App checks')
-  marker=$(ci_job_step "$workflow" app 'Record green App result')
-  save=$(ci_job_step "$workflow" app 'Save green App result')
+  marker=$(ci_job_step "$workflow" "$green_job" 'Record green App result')
+  save=$(ci_job_step "$workflow" "$green_job" 'Save green App result')
   if ! grep -q 'uses: actions/checkout@' <<< "$checkout" || grep -q '^[[:space:]]*ref:' <<< "$checkout"; then
     fail "$workflow changes job must use the default PR merge checkout"
   fi
@@ -464,9 +465,10 @@ ci_app_cache_tests() (
     || fail "$workflow restores a cache entry with the wrong key"
   grep -Fxq "          key: app-green-v1-\${{ needs.changes.outputs.app_key }}" <<< "$save" \
     || fail "$workflow saves a cache entry with the wrong key"
-  grep -Fxq "        if: success() && steps.app_green.outcome == 'success'" <<< "$save" \
+  grep -Eq "^        if: success\(\) && steps\.app_green\.outcome == 'success'( && !github\.event\.pull_request\.draft)?$" \
+    <<< "$save" \
     || fail "$workflow could save after an App failure"
-  awk '/^  app:/ { app=1 } /^  docs:/ { app=0 }
+  awk -v job="  $green_job:" '/^  [^ ]/ { app=($0==job) }
     app && /^      - name:/ { before=last; last=$0 }
     END { exit !(before ~ /Record green App result$/ && last ~ /Save green App result$/) }
   ' "$workflow" || fail "$workflow saves the green result before App checks finish"
@@ -509,14 +511,16 @@ ci_app_cache_tests() (
   bash -e -c "$body" 2>/dev/null && fail "$workflow accepted an empty green marker"
   [ ! -s "$GITHUB_OUTPUT" ] || fail "$workflow emitted a cache hit for an empty marker"
 
-  for result in skipped failure cancelled; do
-    body=$(ci_job_step "$workflow" ci-gate 'Assert no upstream job failed or was cancelled' \
-      | sed -n '/^        run: |$/,$s/^          //p' \
-      | sed -e "s/\${{ needs\.app\.result }}/$result/g" -e 's/${{ needs\.[a-z-]*\.result }}/success/g')
-    case "$result" in
-      skipped) bash -e -c "$body" || fail "$workflow rejected a skipped App job" ;;
-      *) if bash -e -c "$body" >/dev/null; then fail "$workflow accepted an App job that ended in $result"; fi ;;
-    esac
+  for gate_job in "$@"; do
+    for result in skipped failure cancelled; do
+      body=$(ci_job_step "$workflow" ci-gate 'Assert no upstream job failed or was cancelled' \
+        | sed -n '/^        run: |$/,$s/^          //p' \
+        | sed -e "s/\${{ needs\.$gate_job\.result }}/$result/g" -e 's/${{ needs\.[a-z-]*\.result }}/success/g')
+      case "$result" in
+        skipped) bash -e -c "$body" || fail "$workflow rejected a skipped $gate_job job" ;;
+        *) if bash -e -c "$body" >/dev/null; then fail "$workflow accepted a $gate_job job that ended in $result"; fi ;;
+      esac
+    done
   done
 )
 
@@ -528,8 +532,8 @@ if [ -f "$ROOT/scripts/export.sh" ]; then
   else
     ci_app_key_tests
     ci_bookkeeping_check "$ci_active" "$ci_template" "$TMP/ci-bookkeeping"
-    ci_app_cache_tests "$ci_active"
-    ci_app_cache_tests "$ci_template"
+    ci_app_cache_tests "$ci_active" app-green test ship-gate lint app-green
+    ci_app_cache_tests "$ci_template" app app
     ci_bad="$TMP/ci-invalid"
     mkdir -p "$ci_bad"
     for ci_mutation in payload drift gate result readers; do
@@ -550,13 +554,13 @@ if [ -f "$ROOT/scripts/export.sh" ]; then
           ;;
         gate)
           ci_probe_active="$ci_bad/active"
-          sed 's/needs: \[changes, secrets-scan, app, docs\]/needs: [changes, secrets-scan, app]/' \
+          sed 's/needs: \[changes, secrets-scan, test, ship-gate, lint, app-green, docs\]/needs: [changes, secrets-scan, test, ship-gate, lint, app-green]/' \
             "$ci_active" > "$ci_probe_active"
           ci_expected='does not match its actual job set'
           ;;
         result)
           ci_probe_active="$ci_bad/active"
-          sed 's/needs\.docs\.result/needs.app.result/' "$ci_active" > "$ci_probe_active"
+          sed 's/needs\.docs\.result/needs.test.result/' "$ci_active" > "$ci_probe_active"
           ci_expected="ci-gate loop does not assert on job 'docs'"
           ;;
         readers)
@@ -660,9 +664,149 @@ BODY
 )
 wall_ceiling_tests
 
+# The pre-push hook maps pushed paths to self-test groups through config/test-groups.tsv.
+test_groups_tests() (
+  local fixture="$TMP/test-groups" hook="$ROOT/scripts/git-hooks/pre-push-groups" status
+  mkdir -p "$fixture/scripts" "$fixture/config"
+  cat > "$fixture/scripts/self-test.sh" <<'STUB'
+#!/usr/bin/env bash
+SELF_TEST_GROUPS="alpha beta gamma"
+printf '%s\n' "$*" >> "$AGENTIC_PROJECT_ROOT/ran"
+[ "$2" != "${STUB_FAIL:-}" ]
+STUB
+  chmod +x "$fixture/scripts/self-test.sh"
+  printf 'alpha\t100\nalpha:tag\t999\nbeta\t150\ngamma\t200\n' > "$fixture/config/ceilings"
+  printf '# comment\n\nsrc/\talpha\nsrc/deep/\tbeta\nsrc/deep/one.sh\tgamma\nshared/\t*\nbig/\tbeta gamma\n' \
+    > "$fixture/config/table"
+  hook_run() { # <env assignments...> -- <paths>; the fixture holds the table, ceilings and stub
+    cp "$fixture/config/ceilings" "$fixture/config/test-wall-ceilings.tsv"
+    cp "$fixture/config/table" "$fixture/config/test-groups.tsv"
+    rm -f "$fixture/ran"
+    status=0
+    AGENTIC_PROJECT_ROOT="$fixture" "$hook" "$@" > "$fixture/out" 2> "$fixture/err" || status=$?
+  }
+  ran_is() { # <expected lines>
+    [ "$(cat "$fixture/ran" 2>/dev/null || true)" = "$1" ]
+  }
+
+  AGENTIC_PROJECT_ROOT=$ROOT "$hook" --check > "$fixture/out" 2>&1 \
+    || { cat "$fixture/out" >&2; fail 'the shipped config/test-groups.tsv failed validation'; }
+  hook_run src/a.sh
+  { [ "$status" -eq 0 ] && ran_is '--only alpha'; } || fail 'a narrow path did not run exactly its group'
+  hook_run src/deep/x.sh
+  { [ "$status" -eq 0 ] && ran_is '--only beta'; } || fail 'the longest directory prefix did not win'
+  hook_run src/deep/one.sh
+  { [ "$status" -eq 0 ] && ran_is '--only gamma'; } || fail 'an exact file row did not beat its directory row'
+  hook_run ./src/a.sh
+  ran_is '--only alpha' || fail 'a ./ path did not map'
+  hook_run docs/x.md
+  { [ "$status" -eq 0 ] && [ ! -e "$fixture/ran" ] && [ ! -s "$fixture/out" ]; } \
+    || fail 'a path with no row ran a group or printed output'
+  hook_run
+  { [ "$status" -eq 0 ] && [ ! -e "$fixture/ran" ]; } || fail 'a push with no paths ran a group'
+  hook_run src/a.sh src/deep/x.sh
+  { [ "$status" -eq 0 ] && ran_is $'--only alpha\n--only beta'; } \
+    || fail 'two groups did not run in path order, or group:tag rows counted toward the cap'
+  hook_run shared/x.sh src/a.sh
+  { [ "$status" -eq 0 ] && [ ! -e "$fixture/ran" ] &&
+    grep -Fxq 'pre-push: broad change (shared/x.sh); CI runs the full suite' "$fixture/out"; } \
+    || fail 'a broad path did not skip the groups with its message'
+  hook_run big/x
+  { [ "$status" -eq 0 ] && [ ! -e "$fixture/ran" ] &&
+    grep -Fxq 'pre-push: groups beta gamma need 350 CI seconds (cap 300); CI runs them' "$fixture/out"; } \
+    || fail 'a group set above the cap ran groups or omitted its message'
+  STUB_FAIL=beta hook_run src/a.sh src/deep/x.sh
+  { [ "$status" -ne 0 ] && grep -Fq 'group beta failed' "$fixture/err"; } \
+    || fail 'a failing selected group did not fail the hook'
+  STUB_FAIL=alpha hook_run src/a.sh src/deep/x.sh
+  { [ "$status" -ne 0 ] && ran_is '--only alpha'; } || fail 'the hook kept running groups after a failure'
+
+  printf 'x/\tdelta\n' >> "$fixture/config/table"
+  hook_run src/a.sh
+  { [ "$status" -ne 0 ] && [ ! -e "$fixture/ran" ] && grep -Fq "unknown group 'delta'" "$fixture/err"; } \
+    || fail 'the hook accepted a group missing from SELF_TEST_GROUPS'
+  printf 'x/\tgamma\n' > "$fixture/config/table"
+  grep -v '^gamma' "$fixture/config/ceilings" > "$fixture/config/ceilings.new"
+  mv "$fixture/config/ceilings.new" "$fixture/config/ceilings"
+  hook_run src/a.sh
+  { [ "$status" -ne 0 ] && [ ! -e "$fixture/ran" ] && grep -Fq "group 'gamma' has no ceiling" "$fixture/err"; } \
+    || fail 'the hook accepted a group without a wall-time ceiling'
+  printf 'alpha:tag\t999\nalpha\t100\n' > "$fixture/config/ceilings"
+  printf 'x/\talpha\nx/\tbeta\n' > "$fixture/config/table"
+  hook_run --check
+  { [ "$status" -ne 0 ] && grep -Fq "duplicate prefix 'x/'" "$fixture/err"; } \
+    || fail 'validation accepted a duplicate prefix'
+  printf 'x/\n' > "$fixture/config/table"
+  hook_run --check
+  { [ "$status" -ne 0 ] && grep -Fq "expected '<prefix><TAB><groups>'" "$fixture/err"; } \
+    || fail 'validation accepted a row without groups'
+  printf 'x/\talpha:tag\n' > "$fixture/config/table"
+  hook_run --check
+  { [ "$status" -ne 0 ] && grep -Fq "unknown group 'alpha:tag'" "$fixture/err"; } \
+    || fail 'validation accepted a group:tag key as a group'
+
+  printf 'x/\talpha\n' > "$fixture/config/table"
+  for missing in config/test-groups.tsv config/test-wall-ceilings.tsv scripts/self-test.sh; do
+    hook_run --check
+    rm "$fixture/$missing"
+    AGENTIC_PROJECT_ROOT="$fixture" "$hook" --check > "$fixture/out" 2> "$fixture/err" && status=0 || status=$?
+    { [ "$status" -ne 0 ] && grep -Fq "cannot read $fixture/$missing" "$fixture/err"; } \
+      || fail "validation did not report the missing $missing"
+    cp "$fixture/config/ceilings" "$fixture/config/test-wall-ceilings.tsv"
+    printf '#!/usr/bin/env bash\nSELF_TEST_GROUPS="alpha"\n' > "$fixture/scripts/self-test.sh"
+  done
+  printf '#!/usr/bin/env bash\n' > "$fixture/scripts/self-test.sh"
+  printf 'x/\talpha\n' > "$fixture/config/test-groups.tsv"
+  AGENTIC_PROJECT_ROOT="$fixture" "$hook" --check > "$fixture/out" 2> "$fixture/err" && status=0 || status=$?
+  { [ "$status" -ne 0 ] && grep -Fq 'no SELF_TEST_GROUPS line' "$fixture/err"; } \
+    || fail 'validation accepted a self-test.sh without a group list'
+)
+
+# The docs-index pre-commit hook mirrors the docs gate in `make check`.
+docs_index_hook_tests() (
+  local fixture="$TMP/docs-index-hook" hook="$ROOT/scripts/git-hooks/docs-index" status
+  mkdir -p "$fixture/scripts"
+  cat > "$fixture/scripts/docs-index.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s %s\n' "${0##*/}" "$*" >> "$AGENTIC_PROJECT_ROOT/calls"
+[ "${STUB_FAIL:-}" != "${0##*/}" ]
+STUB
+  cp "$fixture/scripts/docs-index.sh" "$fixture/scripts/check-memory-index.sh"
+  cat > "$fixture/scripts/shell-inventory.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$2" = docs ] || exit 2
+[ "$STUB_SCOPE" != fail ] || exit 1
+echo "$STUB_SCOPE"
+STUB
+  chmod +x "$fixture/scripts/"*.sh
+  docs_hook_run() { # <scope state: active, inactive or fail>
+    rm -f "$fixture/calls"
+    status=0
+    STUB_SCOPE=$1 AGENTIC_PROJECT_ROOT="$fixture" "$hook" > "$fixture/out" 2> "$fixture/err" || status=$?
+  }
+  docs_hook_run active
+  { [ "$status" -eq 0 ] && [ "$(cat "$fixture/calls")" = $'docs-index.sh --check\ncheck-memory-index.sh ' ]; } \
+    || fail 'the docs-index hook did not run both checks for an active docs scope'
+  docs_hook_run inactive
+  { [ "$status" -eq 0 ] && [ "$(cat "$fixture/calls")" = 'check-memory-index.sh ' ]; } \
+    || fail 'the docs-index hook ran the docs index outside the docs scope'
+  STUB_FAIL=docs-index.sh docs_hook_run active
+  { [ "$status" -ne 0 ] && [ "$(cat "$fixture/calls")" = 'docs-index.sh --check' ]; } \
+    || fail 'the docs-index hook ignored a stale docs index'
+  STUB_FAIL=check-memory-index.sh docs_hook_run inactive
+  [ "$status" -ne 0 ] || fail 'the docs-index hook ignored a broken memory index'
+  docs_hook_run fail
+  { [ "$status" -ne 0 ] && [ ! -e "$fixture/calls" ] && grep -Fq 'cannot read the docs scope' "$fixture/err"; } \
+    || fail 'the docs-index hook ran checks after the scope query failed'
+)
+if [ -f "$ROOT/scripts/export.sh" ]; then
+  test_groups_tests
+  docs_index_hook_tests
+fi
+
 # Scenario 10: exercise the full dispatcher with small, independent shard bodies.
 parallel_shard_tests() (
-  local fixture="$TMP/parallel-shards" status=0 group shard count selection actual expected
+  local fixture="$TMP/parallel-shards" status=0 group shard count selection actual expected runner i
   mkdir -p "$fixture/scripts/tests" "$fixture/bin" "$fixture/roots"
   link_test_budgets "$fixture"
   cat "$ROOT/scripts/self-test.sh" > "$fixture/scripts/self-test.sh"
@@ -708,8 +852,13 @@ record_fixture() {
       done
       ;;
     failure:hooks) fail 'injected hooks shard failure' ;;
+    hang:hooks)
+      sleep 300 &
+      echo "$!" > "$ROOT/hang-child"
+      wait
+      ;;
     budget:export|budget:contracts|budget:hooks)
-      for ((i=0; i<80; i++)); do measure_event fixture_file_copy; done
+      for ((i=0; i<130; i++)); do measure_event fixture_file_copy; done
       ;;
   esac
   echo "fixture shard $shard finished"
@@ -753,10 +902,10 @@ SHARD_PROBE
   git -C "$fixture" init -q
   : > "$fixture/scripts/export.sh"
   parallel_probe 1 budget --jobs 2
-  grep -q "full mode made 240 fixture file copies; limit $(fixture_budget_limit full)" "$fixture/out" || fail 'parallel dispatcher missed the combined copy budget'
+  grep -q "full mode made 390 fixture file copies; limit $(fixture_budget_limit full)" "$fixture/out" || fail 'parallel dispatcher missed the combined copy budget'
   [ "$(cost_count "$fixture/events" source_snapshot_copy)" -eq 1 ] || fail 'parallel dispatcher duplicated the source snapshot'
 
-  expected='export contracts upgrade hooks plan-to-issues lifecycle stations/launch stations/verify stations/handoff stations/packet controller/launch controller/ship controller/andon controller/ledger controller/recovery controller/status '
+  expected='export contracts upgrade hooks plan-to-issues lifecycle stations/launch stations/verify stations/handoff stations/packet controller/launch controller/ship controller/andon controller/ledger controller/recovery controller/boundary controller/failure controller/limits controller/status '
   for selection in 1 default; do
     if [ "$selection" = 1 ]; then parallel_probe 0 pass --jobs 1
     else parallel_probe 0 pass; fi
@@ -768,6 +917,37 @@ SHARD_PROBE
         || fail "parallel shards shared a fixture directory or process (field $group)"
     done
   done
+  # A shard that outlives three times its wall ceiling is killed with its children.
+  rm -f "$fixture/config/test-wall-ceilings.tsv" "$fixture/hang-child"
+  awk -F '\t' -v OFS='\t' '$1 == "hooks" { $2 = 1 } { print }' \
+    "$ROOT/config/test-wall-ceilings.tsv" > "$fixture/config/test-wall-ceilings.tsv"
+  parallel_probe 1 hang --jobs 2
+  grep -q 'self-test failed: shard hooks exceeded its hard limit of 3 seconds (3 x wall ceiling 1)' "$fixture/out" \
+    || fail 'parallel dispatcher did not report the hard limit of a hung shard'
+  grep -q 'fixture shard hooks started' "$fixture/out" || fail 'parallel dispatcher dropped the partial log of a hung shard'
+  grep -q 'fixture shard controller/status finished' "$fixture/out" || fail 'parallel dispatcher stopped after a hung shard'
+  [ -s "$fixture/hang-child" ] || fail 'hung shard fixture did not start a child'
+  ! kill -0 "$(cat "$fixture/hang-child")" 2>/dev/null \
+    || fail 'parallel dispatcher left a child of a hung shard running'
+  # TERM to the runner must also stop shards, which run in their own sessions.
+  rm -f "$fixture/config/test-wall-ceilings.tsv" "$fixture/hang-child" "$fixture/roots/"*
+  awk -F '\t' -v OFS='\t' '$1 == "hooks" { $2 = 100 } { print }' \
+    "$ROOT/config/test-wall-ceilings.tsv" > "$fixture/config/test-wall-ceilings.tsv"
+  : > "$fixture/events"
+  PATH="$fixture/bin:$PATH" SHARD_PROBE=hang AGENTIC_TEST_JOBS='' AGENTIC_MEASURE_EVENTS="$fixture/events" \
+    "$fixture/scripts/self-test.sh" --full --jobs 2 > "$fixture/out" 2>&1 &
+  runner=$!
+  for ((i=0; i<300; i++)); do
+    [ -s "$fixture/hang-child" ] && break
+    sleep 0.1
+  done
+  [ -s "$fixture/hang-child" ] || fail 'hung shard fixture did not start a child before TERM'
+  kill -TERM "$runner"
+  status=0
+  wait "$runner" || status=$?
+  [ "$status" -ne 0 ] || fail 'parallel dispatcher exited zero after TERM'
+  ! kill -0 "$(cat "$fixture/hang-child")" 2>/dev/null \
+    || fail 'parallel dispatcher left a shard child running after TERM'
   for selection in 0 -1 '' 1x; do parallel_probe 2 invalid --jobs "$selection"; done
   parallel_probe 2 invalid --jobs
 )
@@ -1162,9 +1342,66 @@ SH
   printf '#!/usr/bin/env bash\n:\n' > "$GATE_FIX/scripts/probe.sh"
   gate_make "$gate_copy_limit" || { cat "$TMP/gate.out" >&2; fail 'ship-gate rejected a passing exported suite'; }
   grep -qx -- '--full --all-groups' "$TMP/gate.calls" || fail 'ship-gate did not run the exported full suite'
-  # CI keeps the costly exported suite as a separate step after everyday tests.
-  awk '/run: make test$/ { test=NR } /run: make ship-gate$/ { gate=NR } END { exit !(test && gate>test) }' \
-    "$ROOT/.github/workflows/ci.yml" || fail 'CI does not run ship-gate after make test'
+  # CI runs the costly exported suite and the shell lint in their own parallel jobs.
+  awk '/^  [^ ]/ { job=$1 }
+    job=="test:" && /run: make test-suite$/ { test=1 }
+    job=="test:" && /make (ship-gate|lint)/ { shared=1 }
+    job=="ship-gate:" && /run: make ship-gate-suite$/ { gate=1 }
+    job=="ship-gate:" && /make lint/ { shared=1 }
+    job=="lint:" && /run: make lint$/ { lint=1 }
+    job=="app-green:" && /^    needs: \[changes, test, ship-gate, lint\]$/ { green=1 }
+    END { exit !(test && gate && lint && green && !shared) }' \
+    "$ROOT/.github/workflows/ci.yml" \
+    || fail 'CI must run make test-suite, make ship-gate-suite and make lint as separate jobs that app-green needs'
+  awk '/^  [^ ]/ { job=$1 }
+    job=="ci-gate:" && /^    needs: \[.*[ \[]lint[],]/ { needs=1 }
+    job=="ci-gate:" && /needs\.lint\.result/ { loop=1 }
+    END { exit !(needs && loop) }' \
+    "$ROOT/.github/workflows/ci.yml" || fail 'CI gate does not need and check the lint job'
+  # A draft PR runs only the fast tier; `ready_for_review` starts the suites.
+  for workflow in "$ROOT/.github/workflows/ci.yml" "$ROOT/templates/ci/ci.yml"; do
+    grep -Eq '^    types: \[.*ready_for_review.*\]$' "$workflow" \
+      || fail "$workflow does not trigger on ready_for_review"
+    if grep -Eq '^  pull_request_review' "$workflow"; then
+      fail "$workflow triggers on pull_request_review"
+    fi
+  done
+  awk '/^  [^ ]/ { job=$1 }
+    /^    if:/ && /!github\.event\.pull_request\.draft/ { guarded[job]=1 }
+    END { exit !(guarded["test:"] && guarded["ship-gate:"] && guarded["app-green:"]) }' \
+    "$ROOT/.github/workflows/ci.yml" \
+    || fail 'CI test, ship-gate and app-green jobs do not skip draft pull requests'
+  awk '/^  [^ ]/ { job=$1 }
+    /^        run: make check$/ { count++; if (job=="lint:") inlint=1 }
+    END { exit !(count==1 && inlint) }' \
+    "$ROOT/.github/workflows/ci.yml" \
+    || fail 'CI must run make check exactly once, in the lint job'
+  awk '/^  [^ ]/ { job=$1 }
+    job=="app:" && /^      - name:/ { step=$0 }
+    job=="app:" && /^        if:/ && /!github\.event\.pull_request\.draft/ { guarded[step]=1 }
+    job=="app:" && /^        run: make check$/ { check=step }
+    END { exit !(check != "" && !guarded[check] && guarded["      - name: Test suite"] \
+      && guarded["      - name: Build"] && guarded["      - name: Record green App result"] \
+      && guarded["      - name: Save green App result"]) }' \
+    "$ROOT/templates/ci/ci.yml" \
+    || fail 'template CI must skip make test, make build and the green record on drafts, but not make check'
+  # Local targets still lint: the suite runs first, then the lint. CI uses the suite-only targets.
+  make -n -C "$ROOT" test > "$TMP/make-test.dry" 2>&1 || fail 'make -n test failed'
+  grep -n -e 'self-test.sh --full' -e 'shell-inventory.sh --lint' "$TMP/make-test.dry" \
+    | sed 's/^[0-9]*://' > "$TMP/make-test.order"
+  [ "$(cat "$TMP/make-test.order")" = "scripts/self-test.sh --full
+scripts/shell-inventory.sh --lint" ] || fail 'make test does not run the suite and then the shell lint'
+  make -n -C "$ROOT" test-suite > "$TMP/make-suite.dry" 2>&1 || fail 'make -n test-suite failed'
+  grep -q 'self-test.sh --full' "$TMP/make-suite.dry" \
+    || fail 'make test-suite does not run only the suite'
+  if grep -q 'shell-inventory.sh --lint' "$TMP/make-suite.dry"; then
+    fail 'make test-suite does not run only the suite'
+  fi
+  make -n -C "$ROOT" ship-gate > "$TMP/make-ship.dry" 2>&1 || fail 'make -n ship-gate failed'
+  grep -n -e 'self-test.sh --ship-gate' -e 'shell-inventory.sh --lint' "$TMP/make-ship.dry" \
+    | sed 's/^[0-9]*://' > "$TMP/make-ship.order"
+  [ "$(cat "$TMP/make-ship.order")" = "scripts/self-test.sh --ship-gate
+scripts/shell-inventory.sh --lint" ] || fail 'make ship-gate does not run the exported suite and then the shell lint'
   grep -q '^#ship-gate:' "$ROOT/templates/harness/Makefile" \
     || fail 'template Makefile does not document the optional ship-gate target'
 
@@ -1210,10 +1447,10 @@ SH
   # lets the subshell finish and exit cleanly before anything greps it.
   CEILING_FIXTURE="$TMP/ceiling-fixture"
   scaffold_ceiling_out=$(run_ceiling_snippet "$CEILING_FIXTURE" yes)
-  printf '%s\n' "$scaffold_ceiling_out" | grep -q "planner static role bundle exceeds" \
+  grep -q "planner static role bundle exceeds" <<< "$scaffold_ceiling_out" \
     || fail "role-bundle ceiling did not fire for an oversized CLAUDE.md inside the scaffold repo"
   exported_ceiling_out=$(run_ceiling_snippet "$CEILING_FIXTURE" no)
-  printf '%s\n' "$exported_ceiling_out" | grep -q "planner static role bundle exceeds" \
+  grep -q "planner static role bundle exceeds" <<< "$exported_ceiling_out" \
     && fail "role-bundle ceiling fired in an exported project (scripts/export.sh absent) — adopters must be allowed real project content of any size"
   rm -rf "$CEILING_FIXTURE"
 fi
@@ -1434,9 +1671,9 @@ workflow_reject() { # <description> <expected diagnostic>
   local output status=0
   output=$(workflow_load "$WORKFLOW_FIX" 2>&1) || status=$?
   [ "$status" -ne 0 ] || fail "workflow accepted $1"
-  printf '%s\n' "$output" | grep -Eq 'workflow.tsv:[0-9]+:' \
+  grep -Eq 'workflow.tsv:[0-9]+:' <<< "$output" \
     || fail "workflow diagnostic omitted file and line: $output"
-  printf '%s\n' "$output" | grep -Fq "$2" || fail "workflow diagnostic: $output"
+  grep -Fq "$2" <<< "$output" || fail "workflow diagnostic: $output"
 }
 for defect in spaces trailing unknown-label duplicate unreachable missing-state self-loop role requirement; do
   case "$defect" in
@@ -1535,6 +1772,16 @@ if [ -f "$ROOT/scripts/export.sh" ]; then
     || { cat "$TMP/inventory-adopter.out" >&2; fail "recordless adopter syntax gate failed"; }
   (cd "$inventory_adopter" && make check) > "$TMP/inventory-adopter-check.out" 2>&1 \
     || { cat "$TMP/inventory-adopter-check.out" >&2; fail "recordless adopter make check failed"; }
+  cmp -s "$ROOT/templates/harness/.pre-commit-config.yaml" "$inventory_adopter/.pre-commit-config.yaml" \
+    || fail 'the export did not carry the template .pre-commit-config.yaml'
+  if cmp -s "$ROOT/.pre-commit-config.yaml" "$inventory_adopter/.pre-commit-config.yaml"; then
+    fail 'the export carried the source .pre-commit-config.yaml'
+  fi
+  [ -x "$inventory_adopter/scripts/git-hooks/docs-index" ] \
+    || fail 'the export did not carry the executable docs-index hook'
+  for source_only in scripts/git-hooks/pre-push-groups config/test-groups.tsv; do
+    [ ! -e "$inventory_adopter/$source_only" ] || fail "the export carried the source-only file $source_only"
+  done
   # Excluded destinations remain absent; deleting an active destination must fail by name.
   [ ! -e "$inventory_adopter/.codex/hooks.json" ] \
     || fail "inventory fixture unexpectedly installed excluded scope"
@@ -1839,6 +2086,13 @@ MARKDOWN
 )
 reference_docs_tests
 
+# --- entry scripts run with a slash-free $0 ------------------------------------------------
+# `bash script` from the script's own directory gives $0 no slash; the directory then is `.`.
+(cd "$ROOT/scripts" && env -u AGENTIC_PROJECT_ROOT bash agentic-flow start --help >/dev/null 2>&1) \
+  || fail 'agentic-flow failed to load a library when run by a bare script name'
+(cd "$ROOT/scripts" && env -u AGENTIC_PROJECT_ROOT bash docs-index.sh --check >/dev/null 2>&1) \
+  || fail 'docs-index.sh failed to find the project root when run by a bare script name'
+
 # --- harness/template section sync -------------------------------------------------------
 # CLAUDE.md and AGENTS.md exist twice on purpose and their prose legitimately differs, so
 # nothing compared them and a section added to one side shipped unnoticed. The guard asserts
@@ -1901,7 +2155,7 @@ if [ -d "$ROOT/templates/shared" ]; then
     mkdir -p "$RENDER_FIX/templates/shared"
     while IFS= read -r -d '' shared; do
       shared_rel=${shared#"$SOURCE_SNAPSHOT/templates/shared/"}
-      mkdir -p "$RENDER_FIX/templates/shared/$(dirname "$shared_rel")"
+      case $shared_rel in */*) mkdir -p "$RENDER_FIX/templates/shared/${shared_rel%/*}" ;; *) mkdir -p "$RENDER_FIX/templates/shared" ;; esac
       ln "$shared" "$RENDER_FIX/templates/shared/$shared_rel"
     done < <(find "$SOURCE_SNAPSHOT/templates/shared" -type f -print0)
   else
@@ -1914,7 +2168,7 @@ if [ -d "$ROOT/templates/shared" ]; then
              .claude/skills/plan-to-issues/SKILL.md .agents/skills/create-tags/SKILL.md \
              .claude/skills/create-tags/SKILL.md .agents/skills/review-execution/SKILL.md \
              .opencode/agent/code-reviewer.md; do
-    mkdir -p "$RENDER_FIX/$(dirname "$rel")"
+    case $rel in */*) mkdir -p "$RENDER_FIX/${rel%/*}" ;; *) mkdir -p "$RENDER_FIX" ;; esac
     cp "$ROOT/$rel" "$RENDER_FIX/$rel"
   done
   AGENTIC_PROJECT_ROOT="$RENDER_FIX" "$RENDER" --check >/dev/null \
@@ -2019,6 +2273,23 @@ invalid_tokens=$(printf '%s\n%s\n%s\n' '${{ matrix.node }}' '{project_name}' \
   "$(printf '{%sproject-name}%s' '{' '}')")
 ! grep -Eq "$TOKEN_RE" <<< "$invalid_tokens" \
   || fail "TOKEN_RE accepted invalid placeholder fixtures"
+# The same race hides in any shell file: no printf/echo may feed a quiet or first-match grep.
+# Frozen fixtures copy old releases byte for byte, so each one is exempt by path.
+race_re='(printf|echo)[[:space:]][^|]*\|[[:space:]]*(LC_ALL=C[[:space:]]+)?grep[[:space:]](.*[[:space:]])?(-[A-Za-z]*q|--quiet|--silent|-m)'
+race_frozen="$ROOT/scripts/tests/fixtures/stations/journal-0.21.0.sh"
+race_hit=$(find "$ROOT/scripts" -type f | LC_ALL=C sort | while IFS= read -r race_file; do
+  [ "$race_file" != "$race_frozen" ] || continue
+  case $race_file in
+    *.sh) ;;
+    *)
+      race_first=
+      IFS= read -r race_first < "$race_file" || true
+      case $race_first in '#!'*bash*|'#!/bin/sh'*|'#!'*' sh'*) ;; *) continue ;; esac
+      ;;
+  esac
+  grep -HnE "$race_re" "$race_file" || true
+done)
+[ -z "$race_hit" ] || fail "printf piped into grep -q races under pipefail: $race_hit"
 
 grep -Eq '^ADOPTION\.md[[:space:]]+ADOPTION\.md[[:space:]]+core[[:space:]]+preserve[[:space:]]+export$' \
   "$ROOT/config/payload.tsv" \
@@ -2035,8 +2306,8 @@ grep -q "only valid with --scope repo" "$TMP/doctor-skip-scope.err" \
   || fail "doctor skip-scope failure did not explain the constraint"
 
 # --skip-make-check means the caller already ran an equivalent gate, and `make check` runs
-# docs-index.sh --check first. CI ran `make check` and then doctor --skip-make-check, so the
-# same command ran twice against the same state — it cannot reach a different verdict.
+# docs-index.sh --check first. CI runs `make check` and doctor --skip-make-check on the same
+# state in one run, so a second docs check cannot reach a different verdict.
 AGENTIC_SELFTEST=1 "$ROOT/scripts/doctor.sh" --scope repo --skip-make-check \
   > "$TMP/doctor-skip-docs.out" 2>&1 \
   || fail "doctor rejected repo-scope --skip-make-check"
@@ -2191,11 +2462,11 @@ ensemble_block=$(awk '
   inblock { print }
 ' "$ROOT/METHODOLOGY.md")
 [ -n "$ensemble_block" ] || fail "METHODOLOGY.md §8 has no multi-reviewer ensemble entry"
-printf '%s' "$ensemble_block" | grep -qi 'not a vote' \
+grep -qi 'not a vote' <<< "$ensemble_block" \
   || fail "the ensemble entry does not say aggregation is not a vote"
-printf '%s' "$ensemble_block" | grep -qi 'blind spot' \
+grep -qi 'blind spot' <<< "$ensemble_block" \
   || fail "the ensemble entry does not name the correlated-blind-spot failure mode"
-printf '%s' "$ensemble_block" | grep -q 'sev:' \
+grep -q 'sev:' <<< "$ensemble_block" \
   && fail "the ensemble entry restates the severity labels instead of routing to METHODOLOGY.md §5"
 
 # Legacy hook scripts remain in the payload for adopters pending migration.

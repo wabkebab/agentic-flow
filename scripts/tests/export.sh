@@ -21,7 +21,10 @@ if [ -f "$ROOT/scripts/export.sh" ]; then
   git -C "$SOURCE_FIXTURE" init -q
   git -C "$SOURCE_FIXTURE" fetch --quiet "$ROOT" HEAD
   git -C "$SOURCE_FIXTURE" update-ref HEAD FETCH_HEAD
-  git -C "$SOURCE_FIXTURE" config --local core.hooksPath scripts/git-hooks
+  # shellcheck source=scripts/lib/git-guards.sh
+  . "$ROOT/scripts/lib/git-guards.sh"
+  git_guard_enable "$SOURCE_FIXTURE" > "$TMP/source-fixture-hooks.log" 2>&1 \
+    || { cat "$TMP/source-fixture-hooks.log" >&2; fail 'could not register the Git hooks in the source fixture'; }
   if source_origin=$(git -C "$ROOT" remote get-url origin 2>/dev/null); then
     git -C "$SOURCE_FIXTURE" remote add origin "$source_origin"
   fi
@@ -778,6 +781,12 @@ SH
   (cd "$SOURCE_FIXTURE" && AGENTIC_SELFTEST=1 scripts/doctor.sh --check --scope repo) >"$TMP/doctor.log" 2>&1 \
     || { cat "$TMP/doctor.log" >&2; fail "doctor --check failed on the scaffold repo"; }
 
+  NOPREK_BIN=$(path_without_tools "$TMP/noprek-bin" prek)
+  PATH="$NOPREK_BIN" AGENTIC_SELFTEST=1 "$SOURCE_FIXTURE/scripts/doctor.sh" --check --scope repo \
+    >"$TMP/doctor-noprek.log" 2>&1 && fail 'doctor passed without prek'
+  grep -Fq 'install prek from https://prek.j178.dev' "$TMP/doctor-noprek.log" \
+    || fail 'doctor did not name prek when it is missing'
+
   INIT_TARGET="$TMP/init-empty"
   PATH="$STRIPPED_PATH" "$ROOT/scripts/init.sh" "$INIT_TARGET" --owner-login wabkebab --name demo-proj --stack none --git-init --yes >"$TMP/init-empty.log" 2>&1 \
     || { cat "$TMP/init-empty.log" >&2; fail "init failed for an empty target"; }
@@ -794,8 +803,16 @@ SH
   (cd "$TARGET" && scripts/doctor.sh --scope repo --skip-make-check) > "$TMP/doctor-config.out"
   grep -Fq 'info    .agentic-flow/config is absent' "$TMP/doctor-config.out" ||
     fail 'doctor did not report the missing project config as information'
-  [ "$(git -C "$INIT_TARGET" config --local --get core.hooksPath)" = scripts/git-hooks ] \
-    || fail 'init did not configure the Git pre-commit hook'
+  git -C "$INIT_TARGET" config --local --get core.hooksPath >/dev/null \
+    && fail 'init set core.hooksPath instead of registering prek hooks'
+  git_guard_prek_registered "$INIT_TARGET" || fail 'init did not register the prek Git hooks'
+  git_guard_probe "$INIT_TARGET" || fail 'init did not configure a Git hook that blocks staged credentials'
+  PATH="$NOPREK_BIN" "$ROOT/scripts/init.sh" "$TMP/init-noprek" --owner-login wabkebab --name demo-proj \
+    --stack none --git-init --yes >"$TMP/init-noprek.log" 2>&1 \
+    && fail 'init succeeded without prek'
+  grep -Fq 'https://prek.j178.dev' "$TMP/init-noprek.log" \
+    || fail 'init did not print the prek install instruction when prek is missing'
+  [ ! -e "$TMP/init-noprek" ] || fail 'init wrote the target before it stopped for a missing prek'
   (cd "$INIT_TARGET" && make check) >"$TMP/init-empty-check.log" 2>&1 \
     || { cat "$TMP/init-empty-check.log" >&2; fail "make check failed in initialized target"; }
 

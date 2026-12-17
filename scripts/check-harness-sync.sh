@@ -22,7 +22,8 @@
 # out of scope rather than smuggled past with a growing exception list.
 set -euo pipefail
 
-ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$self_dir/.." && pwd -P)}
 
 "$ROOT/scripts/render-command-policy.sh" --check || exit 1
 
@@ -87,7 +88,7 @@ normalize_headings() { # <file>
 }
 
 is_declared_exception() { # <file> <side> <heading>
-  printf '%s\n' "$EXCEPTIONS" | grep -Fxq "$1|$2|$3"
+  grep -Fxq "$1|$2|$3" <<< "$EXCEPTIONS"
 }
 
 check_pair() { # <root-relative file> <template file>

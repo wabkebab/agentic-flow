@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Audit publication surfaces without writing to Git or GitHub.
 set -eu
-scan_root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+scan_root=$(cd -- "$self_dir/.." && pwd -P)
 exec perl - "$scan_root" "$@" <<'PERL'
 use strict;
 use warnings;

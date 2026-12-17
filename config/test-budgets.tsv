@@ -12,6 +12,12 @@
 # so the exported limit rises to 148 (owner decision, option 1: raise the limit).
 # The same plan's full source run then measured 226 copies, so the full limit rises to 226
 # (owner decision, 2026-12-01).
+# On 2026-12-16 the exported prek config (.pre-commit-config.yaml) added one copy to each
+# fixture export: 250 source and 172 exported copies (CI 49877735300, owner decision).
+# The pre-push hook work adds four tracked files to the source layout (template config,
+# config/test-groups.tsv, pre-push-groups, docs-index hook) and one to the export (docs-index
+# hook). At 24 copies per file the estimate is 346 source and 196 exported copies.
+# Replace both with the CI measurement after the first full run.
 fixtures.fast	33
-fixtures.full	226
-fixtures.exported	148
+fixtures.full	346
+fixtures.exported	196

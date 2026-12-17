@@ -70,6 +70,28 @@ secrets-scan  (never filtered — always runs)
    hit with a valid source run reference and reports that source in the run summary. A miss
    or a key, cache, or source-reference error runs App checks. The current head still needs
    a green CI gate and final approval.
+   This repository's own `.github/workflows/ci.yml` splits App into three parallel jobs:
+   `test` runs `make test-suite`, `ship-gate` runs `make ship-gate-suite`, and `lint`
+   runs `make lint` (ShellCheck) once. Local `make test` and `make ship-gate` run their
+   suite and then the lint. A fourth job, `app-green`, saves the green result only after
+   all three pass. `ci-gate` checks all of them.
+   The `test` and `ship-gate` jobs install a checksum-pinned `prek`, as for ShellCheck.
+   The `test` job runs `prek install --scope repo -t pre-commit -t pre-push` before the
+   repo-scope doctor, so the doctor probe sees the Git hooks.
+   The Git hooks come from `.pre-commit-config.yaml`:
+   - `secret-scan` (pre-commit) scans the staged diff.
+   - `docs-index` (pre-commit, for staged `docs/` paths) runs the docs index and memory
+     index checks of `make check`.
+   - `make-check` (pre-push) runs `make check`.
+   - In this repository only, `shellcheck` (pre-commit) lints the staged shell files, except
+     `scripts/tests/controller.sh`, which CI lints. `test-groups` (pre-push) maps the
+     pushed paths to self-test groups with `config/test-groups.tsv`. It runs those groups
+     when their `config/test-wall-ceilings.tsv` seconds add up to 300 or less. For a broad
+     path or a larger sum, it leaves the groups to CI.
+   A draft PR runs only the fast tier: `make check` and lint (in the `lint` job), the
+   secrets scan, and the docs index. A ready PR also runs the suites. Marking a draft
+   "ready for review" fires `ready_for_review`, which starts the suites. A draft never
+   writes the green cache.
 2. **Per-area jobs** run when their change flag is true. App also requires a cache miss
    or an unusable cache result.
 3. **`secrets-scan`** — scans the PR diff range (`base…head`) for **verified** leaked

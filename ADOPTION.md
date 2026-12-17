@@ -15,6 +15,7 @@ It wraps the low-level exporter, fills the project token, preserves existing fil
 - `git-claude`, unless the project opts out of Claude commits
 - `git-codex`, unless the project is Claude-only or otherwise opts out of Codex execution
 - `shellcheck` — `make test` fails without it
+- `prek` — installs the Git hooks ([prek.j178.dev](https://prek.j178.dev))
 - `gitleaks` — one of the two layers in the staged-secret hook
 
 ## Usage
@@ -69,19 +70,37 @@ you treat the adoption as complete.
 
 ## Verify
 
-In a Git checkout, `init.sh` sets an unset `core.hooksPath` in the shared repository
-configuration so Git runs the staged-secret scan in every worktree. If you used
-the low-level exporter or ran `git init` after adoption, configure the default hook
-path before committing.
+In a Git checkout, `init.sh` runs `prek install --scope repo -t pre-commit -t pre-push`.
+The hooks live in the shared repository configuration, so every worktree runs them.
+The hooks come from `.pre-commit-config.yaml`. The `secret-scan` hook there runs the
+staged-secret scan. The `docs-index` hook checks the docs index when you stage a `docs/`
+path. The `make-check` hook runs `make check` at every push. `init.sh` stops with an
+install instruction when `prek` is missing.
+If you used the low-level exporter or ran `git init` after adoption, install the hooks
+before committing.
 
 ```bash
-git config --local core.hooksPath scripts/git-hooks
+prek install --scope repo -t pre-commit -t pre-push
 ```
 
-If you already use a custom hooks path, keep that setting and call
-`scripts/git-hooks/pre-commit` from your existing pre-commit hook. Propagate
-its exit status. For an intentional false-positive override, prefix the
-commit with `AGENTIC_ALLOW_SECRET=1`.
+If you already have a `.pre-commit-config.yaml`, `init.sh` keeps it. Add the
+`secret-scan` hook from the harness file to its `repos` list. `scripts/doctor.sh`
+fails until the hook is there.
+
+If you use a custom `core.hooksPath`, `init.sh` keeps it and does not run
+`prek install`, because prek would write its shims into that directory. Call both
+commands from your existing pre-commit hook and propagate the exit status:
+
+```bash
+/path/to/project/scripts/git-hooks/pre-commit || exit $?
+prek run --hook-stage pre-commit || exit $?
+```
+
+If you used `core.hooksPath=scripts/git-hooks` before, `init.sh` and `agentic-flow
+upgrade` unset it and install the prek hooks. To remove the hooks, run
+`prek uninstall --scope repo -t pre-commit -t pre-push`.
+For an intentional false-positive override, prefix the commit with
+`AGENTIC_ALLOW_SECRET=1`.
 
 `config/command-policy.tsv` generates native deny rules for Claude Code, Codex, and
 OpenCode. These block pushes, merges, broad staging, and direct workflow writes in

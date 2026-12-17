@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Build station input only after admission; keep all output buffered until valid.
 # shellcheck disable=SC1091
-. "$(dirname "${BASH_SOURCE[0]}")/handoff.sh"
+. "${BASH_SOURCE[0]%/*}/handoff.sh"
 # shellcheck disable=SC1091
-. "$(dirname "${BASH_SOURCE[0]}")/brief.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/verify-record.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/packet-findings.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+. "${BASH_SOURCE[0]%/*}/brief.sh"
+. "${BASH_SOURCE[0]%/*}/verify-record.sh"
+. "${BASH_SOURCE[0]%/*}/packet-findings.sh"
+. "${BASH_SOURCE[0]%/*}/config.sh"
 
 packet_error() { printf 'packet: %s\n' "$*" >&2; }
 packet_words() {

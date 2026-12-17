@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Terminal prompts over the project-local role, config and station commands.
-SETUP_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+SETUP_LIB=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)
 # shellcheck source=scripts/lib/roles.sh
 . "$SETUP_LIB/roles.sh"
 # shellcheck source=scripts/lib/config.sh
@@ -132,7 +132,7 @@ setup_probe_stations() {
 }
 
 setup_cmd() ( # resolved CLI path
-  local entry=$1 root git_root operator_path scope status=0 command
+  local entry=$1 entry_dir root git_root operator_path scope status=0 command
   local -a replay selections effective
   shift
   if [ "$#" -ne 0 ]; then
@@ -140,7 +140,8 @@ setup_cmd() ( # resolved CLI path
     [ "$#" -eq 1 ] && [ "$1" = --help ] && return 0
     return 2
   fi
-  root=$(cd "$(dirname "$entry")/.." && pwd -P) || return 2
+  case $entry in */*) entry_dir=${entry%/*} ;; *) entry_dir=. ;; esac
+  root=$(cd "$entry_dir/.." && pwd -P) || return 2
   git_root=$(git rev-parse --show-toplevel 2>/dev/null) &&
     git_root=$(cd "$git_root" && pwd -P) || git_root=
   if [ "$root" != "$git_root" ]; then

@@ -24,7 +24,8 @@
 # comment. It never identifies plans by editable issue titles.
 set -euo pipefail
 
-SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+SCRIPT_DIR=$(cd "${self_dir:-/}" && pwd -P)
 DISCOVERY_ERROR=1
 adoption_map=''
 ADOPTED_MARKER='<!-- agentic-flow:adopted -->'
@@ -306,7 +307,7 @@ if [ "${#ADOPT[@]}" -gt 0 ]; then
       [ "$PROFILE" = strict ] || die "--adopt tracker requires a Strict plan"
       identity=tracker
     else
-      printf '%s\n' "$step_ids" | grep -Fxq "$key" || die "unknown step in --adopt: $key"
+      grep -Fxq "$key" <<< "$step_ids" || die "unknown step in --adopt: $key"
     fi
     conflict=$(awk -F '\t' -v key="$identity" -v number="$number" '
       $1 == key { print "duplicate adoption for " (key == "tracker" ? key : substr(key, 6)); exit }
@@ -532,9 +533,9 @@ while IFS="$(printf '\t')" read -r identity number; do
   body=$(issue_body "$(issue_for_number "$number")")
   if [ -z "$body" ]; then  # A validated, unstamped adoption takes the approved profile.
     found_topology=$PROFILE
-  elif printf '%s\n' "$body" | grep -Fxq '<!-- agentic-flow:topology:standard -->'; then
+  elif grep -Fxq '<!-- agentic-flow:topology:standard -->' <<< "$body"; then
     found_topology=standard
-  elif printf '%s\n' "$body" | grep -Fxq '<!-- agentic-flow:topology:strict -->'; then
+  elif grep -Fxq '<!-- agentic-flow:topology:strict -->' <<< "$body"; then
     found_topology=strict
   else
     found_topology=legacy

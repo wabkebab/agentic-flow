@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Parse the shipped policy once before rendering or validating any adapter.
-COMMAND_POLICY_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+COMMAND_POLICY_LIB=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)
 
 command_policy_load() {
   local file=$1 data

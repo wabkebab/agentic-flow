@@ -2,8 +2,8 @@
 # shellcheck disable=SC2034 # Globals consumed by lifecycle attestation.
 # Shared journal admission and deterministic close-out preparation.
 # shellcheck disable=SC1091
-. "$(dirname "${BASH_SOURCE[0]}")/handoff.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/brief.sh"
+. "${BASH_SOURCE[0]%/*}/handoff.sh"
+. "${BASH_SOURCE[0]%/*}/brief.sh"
 
 close_out_error() { printf 'close-out: %s\n' "$*" >&2; }
 
@@ -30,7 +30,7 @@ close_out_load() { # root doc tmp; read-only, all decisions come from replay
       [ "$(printf '%s' "$stamp" | jq -r .approved)" = "$CLOSE_REV" ] || {
         close_out_error "#$n lacks the approved revision stamp"; return 3;
       }
-      printf '%s\n' "$body" | grep -Fxq "<!-- agentic-flow:topology:$profile -->" || {
+      grep -Fxq "<!-- agentic-flow:topology:$profile -->" <<< "$body" || {
         close_out_error 'legacy or mismatched topology; close out by hand'; return 3;
       }
       journal_context "$body" || return 3

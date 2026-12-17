@@ -3,7 +3,8 @@
 # or when a brand-new agent-surface directory exists with no manifest entry at all.
 set -euo pipefail
 
-ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$self_dir/.." && pwd -P)}
 MANIFEST="$ROOT/config/payload.tsv"
 [ -f "$MANIFEST" ] || { echo "payload manifest not found: $MANIFEST" >&2; exit 1; }
 
@@ -61,7 +62,7 @@ done
 # agent surface. If nothing in the manifest references it at all, fail loudly and name both
 # classification options rather than let it ship (or fail to ship) silently.
 while IFS= read -r -d '' dir; do
-  name=$(basename "$dir")
+  name=${dir%/}; name=${name##*/}
   [ "$name" = .git ] && continue
 
   looks_like_adapter=false

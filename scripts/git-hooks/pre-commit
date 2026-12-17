@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
-hook_dir=$(cd "$(dirname "$0")" && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+hook_dir=$(cd "${self_dir:-/}" && pwd -P)
 # shellcheck source=scripts/lib/staged-secrets.sh
 . "$hook_dir/../lib/staged-secrets.sh" || exit 2
 # Git already resolved the worktree and index for this invocation.

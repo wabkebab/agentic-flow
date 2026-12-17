@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A packet may quote the findings source, but the file always keeps it intact.
 # shellcheck source=scripts/lib/journal.sh
-. "$(dirname "${BASH_SOURCE[0]}")/journal.sh"
+. "${BASH_SOURCE[0]%/*}/journal.sh"
 
 packet_findings_error() { packet_error "findings-incomplete: $*"; return 13; }
 

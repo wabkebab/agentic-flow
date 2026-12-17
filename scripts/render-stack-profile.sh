@@ -4,7 +4,8 @@
 # Usage: scripts/render-stack-profile.sh <profile> <Makefile> [--ci <workflow.yml>]
 set -euo pipefail
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=$(cd "$self_dir/.." && pwd -P)
 PROFILE=${1:-}
 [ -n "$PROFILE" ] || { echo "usage: $0 <profile> <Makefile> [--ci <workflow.yml>]" >&2; exit 2; }
 shift

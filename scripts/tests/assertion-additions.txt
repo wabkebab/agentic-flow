@@ -15,6 +15,7 @@ fail	"stations markers '$actual', expected '$1'"
 fail	"stations scenario block '$block' never executed"
 fail	"stations selector returned $status expected $expected: $(cat "$fixture/err")"
 fail	"unknown stations scenario block at call site: $2:$1"
+fail	'CI must run make test-suite, make ship-gate-suite and make lint as separate jobs that app-green needs'
 fail	'Codex home config.toml must stay empty'
 fail	'Codex home profile file differs from the installed profile'
 fail	'Makefile accepted an empty stations selector'
@@ -308,7 +309,7 @@ packet_run	13 --station executor --json
 station_run	2 1 submit --as executor --head "$STATION_A" --body-file "$TMP/oversize-comment"
 fail	"$change did not change the App key"
 fail	"$workflow App job ignores the cache verdict"
-fail	"$workflow accepted an App job that ended in $result"
+fail	"$workflow accepted a $gate_job job that ended in $result"
 fail	"$workflow accepted an empty green marker"
 fail	"$workflow accepts a cache hit without source evidence"
 fail	"$workflow cache lookup errors fail the changes job"
@@ -318,7 +319,7 @@ fail	"$workflow could save after an App failure"
 fail	"$workflow does not compute the App key"
 fail	"$workflow does not identify the reused run and attempt"
 fail	"$workflow emitted a cache hit for an empty marker"
-fail	"$workflow rejected a skipped App job"
+fail	"$workflow rejected a skipped $gate_job job"
 fail	"$workflow restores a cache entry with the wrong key"
 fail	"$workflow saves a cache entry with the wrong key"
 fail	"$workflow saves the green result before App checks finish"
@@ -500,12 +501,12 @@ fail	'foreign-owned bridge directory was not rejected'
 fail	'forged bridge changed the adopter'
 fail	'forged bridge directory was not rejected'
 fail	'ignored rule with a sentinel counted as native denial'
-fail	'init did not configure the Git pre-commit hook'
+fail	'init set core.hooksPath instead of registering prek hooks'
 fail	'interactive native denial was not reported'
 fail	'legacy diff did not report the available upgrade'
 fail	'legacy diff wrote to the adopter'
 fail	'legacy interactive upgrade did not complete'
-fail	'legacy upgrade did not enable Git hooks'
+fail	'legacy upgrade did not move the Git hooks from core.hooksPath to prek'
 fail	'legacy upgrade did not install the interactive Codex policy'
 fail	'legacy upgrade removed a custom hook'
 fail	'migration completed without installing Codex rules'
@@ -544,6 +545,7 @@ must_block	"$PWD/scripts/hooks/block-push.sh" 'git push'
 must_block	"$PWD/scripts/hooks/require-step-comment.sh" 'gh issue edit 1 --add-label needs-review'
 must_block	"$PWD/scripts/hooks/scan-secrets.sh" 'git commit -m probe'
 probe_case	in scanner inherited-env missing other-rejection custom-chain
+fail	"printf piped into grep -q races under pipefail: $race_hit"
 fail	"publication scan did not name $1"
 fail	"publication scan exited $status, expected $expected"
 fail	"publication scan omitted a required finding: $pattern"
@@ -1337,3 +1339,107 @@ fail	'missing GitHub merge refusal'
 fail	'recorded incident disappeared on rerun'
 fail	'retarget during merge did not report an incident'
 fail	'two matching open and merged candidates reached shipping'
+fail	'agentic-flow failed to load a library when run by a bare script name'
+fail	'docs-index.sh failed to find the project root when run by a bare script name'
+fail	'parallel dispatcher did not report the hard limit of a hung shard'
+fail	'parallel dispatcher dropped the partial log of a hung shard'
+fail	'parallel dispatcher left a child of a hung shard running'
+fail	'hung shard fixture did not start a child'
+fail	'hung shard fixture did not start a child before TERM'
+fail	'parallel dispatcher exited zero after TERM'
+fail	'parallel dispatcher left a shard child running after TERM'
+fail	'parallel dispatcher stopped after a hung shard'
+fail	'CI gate does not need and check the lint job'
+fail	'make -n test failed'
+fail	'make test does not run the suite and then the shell lint'
+fail	'make -n test-suite failed'
+fail	'make test-suite does not run only the suite'
+fail	'make -n ship-gate failed'
+fail	'make ship-gate does not run the exported suite and then the shell lint'
+fail	"$workflow does not trigger on ready_for_review"
+fail	"$workflow triggers on pull_request_review"
+fail	'CI test, ship-gate and app-green jobs do not skip draft pull requests'
+fail	'CI must run make check exactly once, in the lint job'
+fail	'template CI must skip make test, make build and the green record on drafts, but not make check'
+fail	"older Git did not get a prek shim for $shim"
+fail	'a config without the secret-scan hook did not print the block to add'
+fail	'a config without the secret-scan hook was not reported'
+fail	'a custom hook path did not print the prek chain line'
+fail	'a custom hook path did not print the secret-scan chain line'
+fail	'a custom hook path was not reported as kept'
+fail	'could not register the Git hooks in the exported project'
+fail	'could not register the Git hooks in the source fixture'
+fail	'doctor did not name prek when it is missing'
+fail	'doctor passed without prek'
+fail	'enabling the Git hooks did not register the prek hooks'
+fail	'enabling the Git hooks failed for a config without the scan'
+fail	'enabling the Git hooks failed for a custom hook path'
+fail	'enabling the Git hooks replaced a custom hook path'
+fail	'enabling the Git hooks set core.hooksPath'
+fail	'enabling the Git hooks through prek failed'
+fail	'enabling the Git hooks with older Git failed'
+fail	'enabling the Git hooks without prek did not fail with the install instruction'
+fail	'enabling the Git hooks wrote prek hooks beside a custom hook path'
+fail	'init did not configure a Git hook that blocks staged credentials'
+fail	'init did not print the prek install instruction when prek is missing'
+fail	'init did not register the prek Git hooks'
+fail	'migrating the legacy Git hook path failed'
+fail	'older Git got config hooks instead of shims'
+fail	'prek is required for the Git hook tests (https://prek.j178.dev)'
+fail	'the Git hook probe changed the project'
+fail	'the Git hook probe passed a config without the secret-scan hook'
+fail	'the Git hook probe passed without prek'
+fail	'the Git hook probe rejected prek shims'
+fail	'the Git hook probe rejected the prek hooks behind a directory alias'
+fail	'the Git hook probe rejected the prek registration'
+fail	'the directory alias enable set core.hooksPath'
+fail	'the legacy Git hook path survived the prek migration'
+fail	'the legacy migration did not register the prek hooks'
+fail	'the migrated project does not block a staged credential through prek'
+fail	'the prek registration omitted the pre-commit or pre-push event'
+fail	'the prek shim did not block a staged credential'
+fail	'the registered prek hook did not block a staged credential'
+fail	'the reported prek uninstall command failed'
+fail	'the reported prek uninstall command left the Git hooks registered'
+fail	'init succeeded without prek'
+fail	'init wrote the target before it stopped for a missing prek'
+docs_hook_run	active
+docs_hook_run	fail
+docs_hook_run	inactive
+fail	"the export carried the source-only file $source_only"
+fail	"validation did not report the missing $missing"
+fail	'a ./ path did not map'
+fail	'a broad path did not skip the groups with its message'
+fail	'a failing selected group did not fail the hook'
+fail	'a group set above the cap ran groups or omitted its message'
+fail	'a narrow path did not run exactly its group'
+fail	'a path with no row ran a group or printed output'
+fail	'a push with no paths ran a group'
+fail	'an exact file row did not beat its directory row'
+fail	'the docs-index hook did not run both checks for an active docs scope'
+fail	'the docs-index hook ignored a broken memory index'
+fail	'the docs-index hook ignored a stale docs index'
+fail	'the docs-index hook ran checks after the scope query failed'
+fail	'the docs-index hook ran the docs index outside the docs scope'
+fail	'the export carried the source .pre-commit-config.yaml'
+fail	'the export did not carry the executable docs-index hook'
+fail	'the export did not carry the template .pre-commit-config.yaml'
+fail	'the hook accepted a group missing from SELF_TEST_GROUPS'
+fail	'the hook accepted a group without a wall-time ceiling'
+fail	'the hook kept running groups after a failure'
+fail	'the longest directory prefix did not win'
+fail	'the shipped config/test-groups.tsv failed validation'
+fail	'two groups did not run in path order, or group:tag rows counted toward the cap'
+fail	'validation accepted a duplicate prefix'
+fail	'validation accepted a group:tag key as a group'
+fail	'validation accepted a row without groups'
+fail	'validation accepted a self-test.sh without a group list'
+hook_run	--check
+hook_run	./src/a.sh
+hook_run	big/x
+hook_run	docs/x.md
+hook_run	shared/x.sh src/a.sh
+hook_run	src/a.sh
+hook_run	src/a.sh src/deep/x.sh
+hook_run	src/deep/one.sh
+hook_run	src/deep/x.sh

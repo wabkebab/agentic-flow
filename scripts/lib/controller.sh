@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Journal-driven recovery and bounded station dispatch.
 # shellcheck disable=SC1091,SC2034 # Shared adapters consume the context globals.
-. "$(dirname "${BASH_SOURCE[0]}")/handoff.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/brief.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/packet.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/config.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/probe.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/start.sh"
-CONTROLLER_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+. "${BASH_SOURCE[0]%/*}/handoff.sh"
+. "${BASH_SOURCE[0]%/*}/brief.sh"
+. "${BASH_SOURCE[0]%/*}/packet.sh"
+. "${BASH_SOURCE[0]%/*}/config.sh"
+. "${BASH_SOURCE[0]%/*}/probe.sh"
+. "${BASH_SOURCE[0]%/*}/start.sh"
+CONTROLLER_LIB=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)
 CONTROLLER_RECOVERY="$CONTROLLER_LIB/recovery.pl"
 
 controller_error() { printf 'controller: %s\n' "$*" >&2; }

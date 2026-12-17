@@ -3,11 +3,12 @@
 # so existing Claude/Codex wiring and trust hashes have one migration to review.
 # shellcheck disable=SC2329,SC1091
 set -uo pipefail
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
 # shellcheck disable=SC1091
-. "$(dirname "$0")/../lib/hook-command.sh"
-. "$(dirname "$0")/../lib/workflow.sh"
-. "$(dirname "$0")/../lib/review-policy.sh"
-HOOK_ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
+. "$self_dir/../lib/hook-command.sh"
+. "$self_dir/../lib/workflow.sh"
+. "$self_dir/../lib/review-policy.sh"
+HOOK_ROOT=$(cd "$self_dir/../.." && pwd -P)
 workflow_load "$HOOK_ROOT" || exit 2
 WORKFLOW_LABELS=$(workflow_labels)
 block_handoff() {

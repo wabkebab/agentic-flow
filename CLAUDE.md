@@ -92,6 +92,7 @@ only a named narrower command to resolve a concrete gap.
   for executor commits.
 - **Required:** `shellcheck` — `make test` fails without it (a skip-if-absent gate is
   green only because the tool is missing).
+- **Required:** `prek` — installs the Git hooks; `scripts/doctor.sh --check` fails without it.
 - **Required:** `gitleaks` — the staged-secret hook runs it as one of two scanning layers;
   `scripts/doctor.sh --check` fails without it.
 - **Adoption check:** run `scripts/doctor.sh --check` after exporting the scaffold and before
@@ -102,7 +103,7 @@ only a named narrower command to resolve a concrete gap.
 
 - `config/command-policy.tsv` generates native deny rules for Claude, Codex and OpenCode.
   They block pushes, merges, broad staging and direct workflow writes.
-- Git runs `scripts/git-hooks/pre-commit` via `core.hooksPath` to scan staged secrets.
+- Git runs `scripts/git-hooks/pre-commit` through prek (`.pre-commit-config.yaml`) to scan staged secrets.
 - Claude and Codex use `check-gate.sh` for Stop/SubagentStop and `session-context.sh` for
   cached step context at SessionStart. Codex also uses `guard-attached-git-dir.sh`.
 - See `METHODOLOGY.md` §8 for enforcement and `ADOPTION.md` for setup.

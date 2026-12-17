@@ -9,7 +9,8 @@
 # agentic-flow-capability: budget-ack v1
 set -euo pipefail
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=$(cd "$self_dir/.." && pwd -P)
 # Exported checks use the same recorded adapter selection as doctor and the shell gate.
 # The scaffold has no installation record and checks every source adapter.
 # shellcheck disable=SC1091 # This library is part of the installed harness.
@@ -66,7 +67,7 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     -h|--help)
-      echo "usage: $0 [--ship-gate|--fast|--full [--jobs N] [--all-groups]|--only export|contracts|hooks|plan-to-issues|lifecycle|upgrade|stations|controller] [--scenario TAG[,TAG] (controller: launch,ledger,recovery,ship,andon,status; stations: launch,packet,verify,handoff; upgrade: uninstall)]" >&2
+      echo "usage: $0 [--ship-gate|--fast|--full [--jobs N] [--all-groups]|--only export|contracts|hooks|plan-to-issues|lifecycle|upgrade|stations|controller] [--scenario TAG[,TAG] (controller: launch,ledger,recovery,boundary,failure,limits,ship,andon,status; stations: launch,packet,verify,handoff; upgrade: uninstall)]" >&2
       exit 0
       ;;
     *)
@@ -124,8 +125,8 @@ case " $SELF_TEST_GROUPS " in
 esac
 # SCENARIO DISPATCH BEGIN: validate before fixtures or group checks run.
 # Order tags by the first block that uses each tag in the serial runner.
-CONTROLLER_SCENARIOS="launch ship andon ledger recovery status"
-CONTROLLER_BLOCKS="timing:launch ship:ship andon:andon launch:launch ledger:ledger recovery:recovery status:status"
+CONTROLLER_SCENARIOS="launch ship andon ledger recovery boundary failure limits status"
+CONTROLLER_BLOCKS="timing:launch ship:ship andon:andon launch:launch ledger:ledger recovery:recovery boundary:boundary failure:failure limits:limits status:status"
 STATIONS_SCENARIOS="launch verify handoff packet"
 STATIONS_BLOCKS="watchdogs:launch cache:verify slice:launch journal:handoff cli:handoff interrupt:verify red-first:verify packet:packet closeout:handoff settings:launch"
 UPGRADE_SCENARIOS="uninstall"
@@ -223,8 +224,18 @@ test_timing_report() {
 }
 # TIMING END
 
+# Shards run in their own sessions, so a signal to the runner must reach them here.
+SHARD_PIDS=()
+stop_live_shards() {
+  local pid
+  for pid in ${SHARD_PIDS[@]+"${SHARD_PIDS[@]}"}; do
+    if [ "$pid" != 0 ]; then kill_shard_group "$pid"; fi
+  done
+}
+
 finish_self_test() {
   local status=$?
+  stop_live_shards
   test_timing_report
   if [ -z "$SHARD_DIR" ] && [ -s "$TMP/budget-overruns" ]; then
     if budget_publish_overruns "$ROOT" "$TMP/budget-overruns"; then
@@ -237,6 +248,8 @@ finish_self_test() {
   return "$status"
 }
 trap finish_self_test EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [ -n "$SHARD_DIR" ]; then
   export HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/config-home"
@@ -371,6 +384,10 @@ load_wall_ceilings() {
 }
 WALL_CEILINGS=$(load_wall_ceilings) || exit 1
 FIXTURE_BUDGETS=$(load_test_limits config/test-budgets.tsv 'fixture copy budget' 'fixtures.fast fixtures.full fixtures.exported' budget) || exit 1
+# The source checkout maps paths to groups for the pre-push hook; adopters have no table.
+if [ -x "$ROOT/scripts/git-hooks/pre-push-groups" ]; then
+  "$ROOT/scripts/git-hooks/pre-push-groups" --check > /dev/null || exit 1
+fi
 case "$BUDGET_WALL_SCALE" in
   1|1.0) ;;
   *) WALL_CEILINGS=$(perl -MMath::BigRat -pe '
@@ -697,9 +714,29 @@ self_test_cpus() {
   printf '%s\n' "$cpus"
 }
 
+# A shard that outlives three times its scaled wall ceiling is hung, not slow.
+shard_hard_limit() { # <shard name>; prints seconds
+  local key=${1/\//:} ceiling
+  ceiling=${WALL_CEILINGS#*" $key="}
+  ceiling=${ceiling%% *}
+  printf '%s\n' $((ceiling * 3))
+}
+
+# Each shard runs in its own session, so one signal reaches its descendants.
+kill_shard_group() { # <shard pid>
+  local tick
+  kill -TERM -- "-$1" 2>/dev/null || true
+  for ((tick=0; tick<20; tick++)); do
+    kill -0 -- "-$1" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  kill -KILL -- "-$1" 2>/dev/null || true
+}
+
 run_full_shards() {
-  local group tag tags shard dir report seen jobs running=0 next=0 slot pid status elapsed
-  local -a groups=() shards=() pids=() statuses=() args
+  local group tag tags shard dir report seen jobs running=0 next=0 slot pid status elapsed limit
+  local -a groups=() shards=() statuses=() deadlines=() limits=() killed=() args
+  SHARD_PIDS=()
   read -r -a groups <<< "$SELECTED_FULL_GROUPS"
   for group in "${groups[@]}"; do
     case "$group" in
@@ -717,14 +754,19 @@ run_full_shards() {
   for shard in "${shards[@]}"; do
     while [ "$running" -ge "$jobs" ]; do
       for ((slot=0; slot<next; slot++)); do
-        pid=${pids[$slot]}
-        if [ "$pid" != 0 ] && ! kill -0 "$pid" 2>/dev/null; then
-          status=0
-          wait "$pid" || status=$?
-          statuses[slot]=$status
-          pids[slot]=0
-          running=$((running-1))
+        pid=${SHARD_PIDS[$slot]}
+        [ "$pid" != 0 ] || continue
+        if kill -0 "$pid" 2>/dev/null; then
+          [ "$SECONDS" -ge "${deadlines[$slot]}" ] || continue
+          kill_shard_group "$pid"
+          killed[slot]=1
         fi
+        status=0
+        wait "$pid" || status=$?
+        if [ -n "${killed[$slot]:-}" ]; then status=124; fi
+        statuses[slot]=$status
+        SHARD_PIDS[slot]=0
+        running=$((running-1))
       done
       if [ "$running" -ge "$jobs" ]; then sleep 0.1; fi
     done
@@ -736,9 +778,13 @@ run_full_shards() {
     if [ -n "$REPORT_EVENTS" ]; then report="$dir/report-events"; fi
     args=(--only "${shard%%/*}")
     case "$shard" in */*) args+=(--scenario "${shard#*/}") ;; esac
+    limit=$(shard_hard_limit "$shard")
+    limits[next]=$limit
+    deadlines[next]=$((SECONDS + limit))
     AGENTIC_FLOW_BUDGET_POLICY="$BUDGET_OVERRIDES" AGENTIC_SELF_TEST_SHARD_DIR="$dir" AGENTIC_MEASURE_EVENTS="$report" \
+      perl -MPOSIX=setsid -e 'setsid() or die $!; exec @ARGV' \
       bash "$ROOT/scripts/self-test.sh" "${args[@]}" > "$dir/log" 2>&1 &
-    pids[next]=$!
+    SHARD_PIDS[next]=$!
     running=$((running+1))
     next=$((next+1))
   done
@@ -747,9 +793,18 @@ run_full_shards() {
     shard=${shards[$slot]}
     group=${shard%%/*}
     dir="$TMP/$slot"
-    pid=${pids[$slot]}
+    pid=${SHARD_PIDS[$slot]}
     status=${statuses[$slot]:-0}
-    if [ "$pid" != 0 ]; then wait "$pid" || status=$?; fi
+    if [ "$pid" != 0 ]; then
+      while kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "${deadlines[$slot]}" ]; do sleep 0.1; done
+      if kill -0 "$pid" 2>/dev/null; then
+        kill_shard_group "$pid"
+        killed[slot]=1
+      fi
+      wait "$pid" || status=$?
+      SHARD_PIDS[slot]=0
+      if [ -n "${killed[$slot]:-}" ]; then status=124; fi
+    fi
     printf '%s\n' "--- self-test shard: $shard ---"
     cat "$dir/log"
     if [ -f "$dir/budget-overruns" ]; then cat "$dir/budget-overruns" >> "$BUDGET_ROWS"; fi
@@ -761,7 +816,9 @@ run_full_shards() {
     if [ -n "$REPORT_EVENTS" ] && [ -f "$dir/report-events" ]; then
       cat "$dir/report-events" >> "$REPORT_EVENTS"
     fi
-    if [ "$status" != 0 ]; then
+    if [ -n "${killed[$slot]:-}" ]; then
+      echo "self-test failed: shard $shard exceeded its hard limit of ${limits[$slot]} seconds (3 x wall ceiling $((limits[slot] / 3)))" >&2
+    elif [ "$status" != 0 ]; then
       echo "self-test failed: shard $shard exited $status" >&2
     fi
     if [ "$seen" = "$group" ]; then

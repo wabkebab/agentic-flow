@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local advisory records. The journal, never this ledger, authorizes transitions.
-LEDGER_HELPER=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/ledger.pl
+LEDGER_HELPER=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)/ledger.pl
 ledger_init() { # [worktree]; all worktrees share one ledger directory
   local root=${1:-$PWD} common
   common=$(git -C "$root" rev-parse --git-common-dir) || return 2

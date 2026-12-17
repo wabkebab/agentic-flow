@@ -826,7 +826,7 @@ payload_apply_candidate() { # <src> <dst> <upstream hash> <existing candidate pa
   else
     if [ "${PAYLOAD_DRY:-false}" = false ]; then
       payload_ownership_add candidate "${candidate#"${PAYLOAD_DST_ROOT:-}"/}" "$upstream"
-      mkdir -p "$(dirname "$candidate")"
+      case $candidate in */*) mkdir -p "${candidate%/*}/" ;; esac
       cp -p "$src" "$candidate"
     fi
     PAYLOAD_RESULT_CANDIDATE_ACTION=candidate
@@ -869,7 +869,7 @@ payload_apply_entry() { # <src> <dst> <mode>
   elif [ ! -e "$dst" ]; then
     if [ "${PAYLOAD_DRY:-false}" = false ]; then
       payload_ownership_add created "$path" "$upstream"
-      mkdir -p "$(dirname "$dst")"
+      case $dst in */*) mkdir -p "${dst%/*}/" ;; esac
       cp -p "$src" "$dst"
     fi
     PAYLOAD_RESULT_CLASSIFICATION=create

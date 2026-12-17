@@ -11,7 +11,8 @@
 # Tracker-checkbox sync from live GitHub issue state is a planned follow-up layer.
 set -euo pipefail
 
-ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$self_dir/.." && pwd -P)}
 DOCS_DIR="$ROOT/docs"
 README="$DOCS_DIR/README.md"
 BEGIN='<!-- BEGIN: generated index — do not edit by hand (scripts/docs-index.sh) -->'
@@ -39,7 +40,7 @@ build_table() {
     triage=$(grep -m1 -E '\*\*Type:\*\*' "$f" || true)
     type=$(printf '%s\n' "$triage" | sed -E 's/.*\*\*Type:\*\*[[:space:]]*//; s/[[:space:]]*(·|\*\*Status).*$//' | trim)
     status=$(printf '%s\n' "$triage" | sed -E 's/.*\*\*Status:\*\*[[:space:]]*//' | trim)
-    name=$(basename "$f" .md)
+    name=${f##*/}; name=${name%.md}
     printf '| %s | %s | %s | %s |\n' "$name" "${type:-—}" "${status:-—}" "$stage"
     found=1
   done < <(find "$DOCS_DIR" -type f -name '*.md' | sort)

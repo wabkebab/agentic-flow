@@ -441,7 +441,7 @@ PATH="$GHFIX:$PATH" FAKE_GH_STATE="$GHSTATE" \
   "$PLAN_DRIVER" --apply --approved-by "Test User" --doc "$APPROVAL_DOC" "$PLAN_SPEC" >/dev/null \
   || fail "plan apply with --approved-by failed against fake GitHub"
 tracker_body=$(grep -Rl "agentic-flow:plan:self-test-plan tracker" "$GHSTATE"/issue-*/body | xargs cat)
-printf '%s\n' "$tracker_body" | grep -q 'approved-by:Test User approved-at:' \
+grep -q 'approved-by:Test User approved-at:' <<< "$tracker_body" \
   || fail "approval stamp did not land in the existing tracker marker"
 approved_at=$(printf '%s\n' "$tracker_body" | sed -n 's/.*approved-at:\([^ ]*\) -->.*/\1/p' | head -1)
 [ -n "$approved_at" ] || fail "approval stamp did not include approved-at"
@@ -486,7 +486,7 @@ reject_before_gh 'trailing hyphen in approver' "$REJECT_DOC" 'user-'
 
 plan_apply "$PLAN_SPEC" || fail "plan apply without --approved-by failed after approval"
 tracker_body_after=$(grep -Rl "agentic-flow:plan:self-test-plan tracker" "$GHSTATE"/issue-*/body | xargs cat)
-printf '%s\n' "$tracker_body_after" | grep -q "approved-at:$approved_at" \
+grep -q "approved-at:$approved_at" <<< "$tracker_body_after" \
   || fail "repeated apply changed the original approval timestamp"
 PATH="$GHFIX:$PATH" FAKE_GH_STATE="$GHSTATE" \
   "$PLAN_DRIVER" --apply --approved-by "Other User" "$PLAN_SPEC" >/dev/null 2>"$TMP/approval-conflict.err" \
@@ -500,7 +500,7 @@ plan_apply "$UPDATED_SPEC" || fail "changed plan did not reconcile"
 grep -Rl "alpha v2" "$GHSTATE"/issue-*/body >/dev/null \
   || fail "changed step body was not updated in place"
 tracker_body_updated=$(grep -Rl "agentic-flow:plan:self-test-plan tracker" "$GHSTATE"/issue-*/body | xargs cat)
-printf '%s\n' "$tracker_body_updated" | grep -q "approved-at:$approved_at" \
+grep -q "approved-at:$approved_at" <<< "$tracker_body_updated" \
   || fail "changed plan reconciliation dropped the original approval"
 
 REMOVED_SPEC="$TMP/plan-spec-removed.json"

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Real-CLI canary. Only doctor --stations and changed unattended launches call it.
 # shellcheck disable=SC1091,SC2034,SC2329 # Shared launch/ledger context.
-. "$(dirname "${BASH_SOURCE[0]}")/launch.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/ledger.sh"
+. "${BASH_SOURCE[0]%/*}/launch.sh"
+. "${BASH_SOURCE[0]%/*}/ledger.sh"
 
 probe_policy_prepare() { # scratch containing linked worktree
   local scratch=$1 tool

@@ -1,0 +1,40 @@
+# Git hooks for this source checkout. `prek install` registers them; `prek run` runs them.
+# The adopter export ships templates/harness/.pre-commit-config.yaml instead.
+default_install_hook_types: [pre-commit, pre-push]
+repos:
+  - repo: local
+    hooks:
+      - id: secret-scan
+        name: staged secret scan
+        entry: scripts/git-hooks/pre-commit
+        language: system
+        stages: [pre-commit]
+        always_run: true
+        pass_filenames: false
+      - id: docs-index
+        name: docs index and memory index
+        entry: scripts/git-hooks/docs-index
+        language: system
+        stages: [pre-commit]
+        files: ^docs/
+        pass_filenames: false
+      - id: make-check
+        name: make check
+        entry: make check
+        language: system
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
+      - id: shellcheck
+        name: shellcheck staged shell files
+        entry: shellcheck -x
+        language: system
+        types: [shell]
+        exclude: ^scripts/tests/controller\.sh$
+        stages: [pre-commit]
+      - id: test-groups
+        name: self-test groups for the pushed paths
+        entry: scripts/git-hooks/pre-push-groups
+        language: system
+        stages: [pre-push]
+        pass_filenames: true

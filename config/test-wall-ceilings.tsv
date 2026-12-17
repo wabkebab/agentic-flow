@@ -19,5 +19,9 @@ controller:launch	150
 controller:ship	45
 controller:andon	10
 controller:ledger	60
-controller:recovery	1750
+# On 2026-12-09 recovery split into four shards. The former 1750s ceiling is shared by their CI times (408/206/281/168s).
+controller:recovery	670
+controller:boundary	340
+controller:failure	460
+controller:limits	280
 controller:status	85

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Resolve the parser path before callers change directories.
-CONFIG_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+CONFIG_LIB=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)
 # shellcheck source=scripts/lib/roles.sh
 . "$CONFIG_LIB/roles.sh"
 

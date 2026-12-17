@@ -3,7 +3,7 @@
 # Pure journal derivation. Call workflow_load and read_review_policy before replay.
 # Resolved once, when this file is sourced: BASH_SOURCE is relative if the caller sourced it by a
 # relative path, and it no longer resolves after the caller changes directory.
-JOURNAL_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+JOURNAL_LIB_DIR=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)
 # shellcheck source=scripts/lib/workflow.sh
 . "$JOURNAL_LIB_DIR/workflow.sh"
 journal_jq() { # jq with the shared journal marker module on its search path
@@ -55,7 +55,7 @@ journal_context() { # body; caller retains globals for replay
   IFS=$'\t' read -r JOURNAL_PLAN JOURNAL_STEP JOURNAL_LEGACY JOURNAL_MAX_BOUNCES JOURNAL_BLOCK_AT JOURNAL_INFRA JOURNAL_POLICY <<< "$fields"
   JOURNAL_TOPOLOGY=step-strict
   if [ "$JOURNAL_STEP" = tracker ]; then JOURNAL_TOPOLOGY=tracker
-  elif printf '%s\n' "$1" | grep -Fxq '<!-- agentic-flow:topology:standard -->'; then
+  elif grep -Fxq '<!-- agentic-flow:topology:standard -->' <<< "$1"; then
     JOURNAL_TOPOLOGY=work-standard
   fi
 }

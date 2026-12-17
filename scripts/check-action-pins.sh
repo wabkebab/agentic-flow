@@ -21,7 +21,8 @@
 #   date. So the fast gate nags; a scheduled --strict run is what enforces.
 set -euo pipefail
 
-ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$self_dir/.." && pwd -P)}
 STAMP_LABEL="Action pins verified:"
 MAX_AGE_DAYS=${ACTION_PIN_MAX_AGE_DAYS:-180}
 
@@ -123,9 +124,9 @@ while IFS= read -r file; do
 
     if [ "$ref" = "$action" ]; then
       err "$rel:$lineno  $action is unpinned (no @ref at all)"
-    elif ! printf '%s' "$ref" | grep -qE '^[0-9a-f]{40}$'; then
+    elif ! grep -qE '^[0-9a-f]{40}$' <<< "$ref"; then
       err "$rel:$lineno  $name is pinned to '$ref', not a 40-char commit SHA — a tag can be re-pointed"
-    elif ! printf '%s' "$comment" | grep -qE '^v?[0-9]+\.'; then
+    elif ! grep -qE '^v?[0-9]+\.' <<< "$comment"; then
       err "$rel:$lineno  $name pin has no '# vX.Y.Z' comment — nobody can tell what version it is"
     fi
   done < "$TMP/uses"
@@ -158,7 +159,7 @@ if [ "$ONLINE" = true ]; then
       while IFS="$(printf '\t')" read -r lineno action comment; do
         [ -n "${action:-}" ] || continue
         ref="${action##*@}"
-        printf '%s' "$ref" | grep -qE '^[0-9a-f]{40}$' || continue
+        grep -qE '^[0-9a-f]{40}$' <<< "$ref" || continue
         # owner/repo, dropping any subdirectory (owner/repo/sub@sha).
         repo=$(printf '%s' "${action%@*}" | cut -d/ -f1,2)
         tag=$(printf '%s' "$comment" | awk '{print $1}')

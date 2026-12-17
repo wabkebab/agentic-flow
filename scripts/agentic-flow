@@ -58,11 +58,13 @@ load_payload_lib() { # <root>
 }
 
 load_local_upstream_lib() { # <adopted-root>; for a PATH alias or an older fetched ref
+  local lib_self_dir
   if [ -f "$1/scripts/lib/payload-apply.sh" ]; then
     load_payload_lib "$1"
   fi
   if ! declare -F payload_ownership_load >/dev/null; then
-    load_payload_lib "$(dirname "${BASH_SOURCE[0]}")/.."
+    case ${BASH_SOURCE[0]} in */*) lib_self_dir=${BASH_SOURCE[0]%/*} ;; *) lib_self_dir=. ;; esac
+    load_payload_lib "$lib_self_dir/.."
   fi
 }
 
@@ -86,7 +88,7 @@ find_root() {
       return 0
     fi
     if [ "$dir" = "$stop" ] || [ "$dir" = / ]; then return 1; fi
-    dir=$(dirname "$dir")
+    dir=${dir%/*}; dir=${dir:-/}
   done
 }
 
@@ -280,7 +282,7 @@ diff_cmd() {
 }
 
 validate_bridge() { # return the physical fetch directory
-  local requested="$1" base parent name script_dir
+  local requested="$1" base parent name script_dir src_dir
   [ -d "$requested" ] && [ ! -L "$requested" ] && [ -O "$requested" ] || return 1
   base=$(cd "${TMPDIR:-/tmp}" && pwd -P) || return 1
   parent=$(cd "$(dirname "$requested")" && pwd -P) || return 1
@@ -288,7 +290,8 @@ validate_bridge() { # return the physical fetch directory
   [ "$parent" = "$base" ] || return 1
   case "$name" in agentic-flow-fetch.[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9]) ;; *) return 1 ;; esac
   parent="$base/$name"
-  script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return 1
+  case ${BASH_SOURCE[0]} in */*) src_dir=${BASH_SOURCE[0]%/*} ;; *) src_dir=. ;; esac
+  script_dir=$(cd "${src_dir:-/}" && pwd -P) || return 1
   [ ! -L "$parent/source" ] && [ ! -L "$parent/source/.git" ] &&
     [ -f "$parent/source/.git/HEAD" ] && [ -d "$parent/source/.git/objects" ] &&
     [ "$script_dir" = "$parent/source/scripts" ] &&
@@ -494,13 +497,14 @@ upgrade_cmd() {
 
 status_cmd() {
   local json=false plan='' interval=0 plans root version candidate stack origin ref adapters candidates ignored action_needed=false
-  local status_entry=$0
+  local status_entry=$0 status_dir
   if [ -L "$status_entry" ]; then
     status_entry=$(perl -MCwd=abs_path -e 'print abs_path($ARGV[0]) // ""' "$status_entry")
     [ -n "$status_entry" ] || die 'cannot resolve the status command path'
   fi
+  case $status_entry in */*) status_dir=${status_entry%/*} ;; *) status_dir=. ;; esac
   # shellcheck disable=SC1091
-  . "$(dirname "$status_entry")/lib/status.sh"
+  . "$status_dir/lib/status.sh"
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --json) json=true; shift ;;
@@ -614,6 +618,7 @@ version_cmd() {
 }
 
 subcommand="${1:-}"
+case $0 in */*) entry_dir=${0%/*} ;; *) entry_dir=. ;; esac
 # upgrade can overwrite this file while bash is still reading it. Bash parses the whole
 # group, exit included, before running it, so it never reads the replacement's bytes.
 {
@@ -623,77 +628,78 @@ subcommand="${1:-}"
     start|clean)
       shift
       # shellcheck disable=SC1091 # Installed alongside the CLI.
-      . "$(dirname "$0")/lib/start.sh"
+      . "$entry_dir/lib/start.sh"
       plan_worktree_cmd "$subcommand" "$@" ;;
     handoff)
       shift
       # shellcheck disable=SC1091 # Installed alongside the CLI.
-      . "$(dirname "$0")/lib/handoff.sh"
+      . "$entry_dir/lib/handoff.sh"
       handoff_cmd "$@" ;;
     ship|approver-ship|final-approve)
       shift
       # shellcheck disable=SC1091
-      . "$(dirname "$0")/lib/ship.sh"
+      . "$entry_dir/lib/ship.sh"
       ship_cmd "$subcommand" "$@" ;;
     close-out)
       shift
       # shellcheck disable=SC1091
-      . "$(dirname "$0")/lib/close-out.sh"
+      . "$entry_dir/lib/close-out.sh"
       close_out_cmd "$@" ;;
     packet)
       shift
       # shellcheck disable=SC1091
-      . "$(dirname "$0")/lib/packet.sh"
+      . "$entry_dir/lib/packet.sh"
       packet_cmd "$@" ;;
     verify-step)
       shift
       # shellcheck disable=SC1091
-      . "$(dirname "$0")/lib/verify-step.sh"
+      . "$entry_dir/lib/verify-step.sh"
       verify_step_cmd "$@" ;;
     brief)
       shift
       # shellcheck disable=SC1091 # Installed alongside the CLI.
-      . "$(dirname "$0")/lib/brief.sh"
+      . "$entry_dir/lib/brief.sh"
       brief_cmd "$@" ;;
     setup)
       shift
       setup_entry=$(perl -MCwd=abs_path -e 'print abs_path($ARGV[0]) // ""' "$0")
       [ -n "$setup_entry" ] || die 'cannot resolve the setup command path'
+      case $setup_entry in */*) setup_dir=${setup_entry%/*} ;; *) setup_dir=. ;; esac
       # shellcheck disable=SC1091 # Installed alongside the resolved CLI.
-      . "$(dirname "$setup_entry")/lib/setup.sh"
+      . "$setup_dir/lib/setup.sh"
       setup_cmd "$setup_entry" "$@" ;;
     roles)
       shift
       # shellcheck disable=SC1091
-      . "$(dirname "$0")/lib/roles.sh"
+      . "$entry_dir/lib/roles.sh"
       roles_cmd "$@" ;;
     config)
       shift
       # shellcheck disable=SC1091
-      . "$(dirname "$0")/lib/config.sh"
+      . "$entry_dir/lib/config.sh"
       config_root=$(roles_settings_root) || exit 2
       config_cmd "$config_root" "$@" ;;
     run)
       shift
       # shellcheck disable=SC1091
-      . "$(dirname "$0")/lib/controller.sh"
+      . "$entry_dir/lib/controller.sh"
       controller_cmd "$0" "$@" ;;
     doctor)
       shift
       # shellcheck disable=SC1091
-      . "$(dirname "$0")/lib/probe.sh"
+      . "$entry_dir/lib/probe.sh"
       probe_cmd "$@" ;;
     metrics)
       shift
       # shellcheck disable=SC1091
-      . "$(dirname "$0")/lib/ledger.sh"
+      . "$entry_dir/lib/ledger.sh"
       metrics_cmd "$@" ;;
     approve|hold)
       shift
       # shellcheck disable=SC1091
-      . "$(dirname "$0")/lib/handoff.sh"
+      . "$entry_dir/lib/handoff.sh"
       # shellcheck disable=SC1091
-      . "$(dirname "$0")/lib/approve.sh"
+      . "$entry_dir/lib/approve.sh"
       if [ "$subcommand" = approve ]; then approve_cmd "$@"; else hold_cmd "$@"; fi ;;
     token) shift; token_cmd "$@" ;;
     status) shift; status_cmd "$@" ;;
@@ -706,8 +712,9 @@ subcommand="${1:-}"
         uninstall_entry=$(perl -MCwd=abs_path -e 'print abs_path($ARGV[0]) // ""' "$uninstall_entry")
         [ -n "$uninstall_entry" ] || die 'cannot resolve the uninstall command path'
       fi
+      case $uninstall_entry in */*) uninstall_dir=${uninstall_entry%/*} ;; *) uninstall_dir=. ;; esac
       # shellcheck disable=SC1091 # Installed alongside the CLI.
-      . "$(dirname "$uninstall_entry")/lib/uninstall.sh"
+      . "$uninstall_dir/lib/uninstall.sh"
       uninstall_cmd "$@" ;;
     *) usage; die "unknown subcommand: $subcommand" ;;
   esac

@@ -16,7 +16,8 @@
 # never a failure.
 set -euo pipefail
 
-ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$self_dir/.." && pwd -P)}
 MEMORY_DIR="$ROOT/docs/memory"
 INDEX="$ROOT/docs/MEMORY.md"
 
@@ -50,7 +51,8 @@ fi
 # Entry files, excluding the .gitkeep that ships the empty tree.
 entries=""
 while IFS= read -r entry; do
-  entries="$entries $(basename "$entry" .md)"
+  entry_name=${entry##*/}
+  entries="$entries ${entry_name%.md}"
 done < <(find "$MEMORY_DIR" -maxdepth 1 -name '*.md' | sort)
 
 if [ ! -f "$INDEX" ]; then

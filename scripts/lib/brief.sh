@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Strict, offline parsing shared by the plan and station commands.
 # shellcheck disable=SC1091
-. "$(dirname "${BASH_SOURCE[0]}")/journal.sh"
+. "${BASH_SOURCE[0]%/*}/journal.sh"
 
 brief_normalize() { # stdin; preserve every byte outside the bookkeeping lines
   local line ending tracker=false status=false

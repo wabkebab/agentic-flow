@@ -196,7 +196,7 @@ sed 's/^if should_run_scenario ship ship; then$/if should_run_scenario typo ship
 select_run 1 --only controller --scenario ship
 grep -q 'unknown controller scenario block at call site' "$SELECT_FIX/err" || fail 'drifted scenario call site was not rejected'
 cat "$SELECT_FIX/blocks" > "$SELECT_FIX/scripts/tests/controller.sh"
-for selection in launch ledger recovery ship andon status; do
+for selection in launch ledger recovery boundary failure limits ship andon status; do
   select_run 0 --only controller --scenario "$selection"
   if [ "$selection" = launch ]; then select_markers 'launch:launch launch:timing '
   else select_markers "$selection:$selection "; fi
@@ -206,7 +206,7 @@ select_markers 'ledger:ledger ship:ship '
 select_run 0 --only controller --scenario ship,ship
 select_markers 'ship:ship '
 select_run 0 --only controller
-select_markers 'andon:andon launch:launch launch:timing ledger:ledger recovery:recovery ship:ship status:status '
+select_markers 'andon:andon boundary:boundary failure:failure launch:launch launch:timing ledger:ledger limits:limits recovery:recovery ship:ship status:status '
 # Parent make command-line variables travel through MAKEFLAGS. Fixture invocations
 # need a clean make environment so a no-group case really has no F= or S=.
 select_make() {
@@ -236,7 +236,7 @@ for selection_makefile in "$ROOT/Makefile" "$ROOT/templates/harness/Makefile"; d
   : > "$SELECT_FIX/events"
   AGENTIC_MEASURE_EVENTS="$SELECT_FIX/events" select_make \
     test-one F=controller > "$SELECT_FIX/make.out" || fail 'Makefile did not run the whole group by default'
-  select_markers 'andon:andon launch:launch launch:timing ledger:ledger recovery:recovery ship:ship status:status '
+  select_markers 'andon:andon boundary:boundary failure:failure launch:launch launch:timing ledger:ledger limits:limits recovery:recovery ship:ship status:status '
   select_make -n test S=ship > "$SELECT_FIX/ci"
   grep -q 'self-test.sh --full' "$SELECT_FIX/ci" || fail 'CI lost full self-test invocation'
   if grep -q -- '--scenario' "$SELECT_FIX/ci"; then fail 'scenario selection leaked into CI'; fi
@@ -996,7 +996,7 @@ PLAN
   export XDG_CONFIG_HOME="$fixture/operator" APPROVER_TEST_STATE="$fixture"
   export GH_TOKEN=fixture-ambient GITHUB_TOKEN=fixture-ambient GH_HOST=elsewhere.invalid
   local identity="$XDG_CONFIG_HOME/agentic-flow/identities/owner/repo.tsv"
-  mkdir -p "$(dirname "$identity")"
+  mkdir -p "${identity%/*}"
   cat > scripts/lifecycle-status.sh <<'LIFECYCLE'
 #!/usr/bin/env bash
 set -eu
@@ -3602,56 +3602,11 @@ ledger_tests || fail 'ledger regressions failed'
 test_timing_end
 fi # scenario
 
-if should_run_scenario recovery recovery; then
-test_timing_begin block recovery
-
-# Projection receipts cross handoff_cmd's transaction subshell as JSON. Exercise
-# the real projector and receipt consumer, with only remote reads/writes stubbed.
-(
-  . "$ROOT/scripts/lib/controller.sh"
-  projection="$TMP/hold-projection"
-  mkdir -p "$projection"
-  git -C "$projection" init -q
-  cd "$projection" || exit 1
-  CT_TMP=$projection CT_REPAIRS='[]'
-  printf '{"labels":{"nodes":[]},"state":"OPEN"}\n' > "$projection/issue"
-  export AGENTIC_HANDOFF_TESTING=1 AGENTIC_HANDOFF_NO_LOCK=1
-  identity_repository() { printf 'fixture/repo\n'; }
-  workflow_load() { WORKFLOW_DATA=$(printf 'state\ttracker\topen\t-\topen\n'); }
-  read_review_policy() { :; }
-  journal_stamp() { cat >/dev/null; printf '{"plan":"projection"}\n'; }
-  journal_normalize() { cat; }
-  hold_replay() { cat >/dev/null; printf '[]\n'; }
-  workflow_state_labels() { printf '%s\n' -; }
-  workflow_labels() { printf 'needs-human\n'; }
-  handoff_read() {
-    HANDOFF_ISSUE=$(cat "$projection/issue")
-    HANDOFF_REPLAY='{"state":"open"}' JOURNAL_TOPOLOGY=tracker
-  }
-  handoff_gh() {
-    case "$1 $2" in
-      'issue view') printf '{"body":"fixture stamp"}\n' ;;
-      'issue edit') printf '{"labels":{"nodes":[]},"state":"OPEN"}\n' > "$projection/issue" ;;
-      *) return 1 ;;
-    esac
-  }
-  controller_repair 138 --labels-only hold-projection || fail 'correct projection reconciliation failed'
-  [ "$CT_REPAIRS" = '[]' ] || fail 'correct projection reported a repair'
-  printf '{"labels":{"nodes":[{"name":"needs-human"}]},"state":"OPEN"}\n' > "$projection/issue"
-  controller_repair 138 --labels-only hold-projection || fail 'hold drift reconciliation failed'
-  printf '%s' "$CT_REPAIRS" | jq -e '.==[{issue:138,kind:"hold-projection"}]' >/dev/null || fail 'hold drift did not report actual repair'
-  jq -e '.labels.nodes==[]' "$projection/issue" >/dev/null || fail 'hold drift was not repaired'
-  controller_repair 138 --labels-only hold-projection || fail 'repeated hold reconciliation failed'
-  printf '%s' "$CT_REPAIRS" | jq -e 'length==1' >/dev/null || fail 'no-op hold repair was repeated'
-) || fail 'hold projection receipts failed'
-controller_salvage_ledger_tests || fail 'controller salvage ledger regressions failed'
-controller_reuse_tests || fail 'controller verification reuse regressions failed'
-
-
 # C-4: stateful GitHub, real Git worktrees, no model or verifier invocations.
 recovery_tests() (
   set -euo pipefail
   local c4 project state bin rc head base run chain before index ref snapshot count verification_record
+  local part=${1:?recovery_tests needs a part}
   c4=$(printf '%s/Users/%s/controller-recovery' "$TMP" fixture)
   project="$c4/project with spaces"; state="$c4/state"; bin="$c4/bin"
   mkdir -p "$project/scripts/lib" "$project/config" "$project/docs/inprogress" "$state" "$bin"
@@ -3821,6 +3776,15 @@ NOTIFY
     jq -n --arg run "$run" --arg outcome "$1" --arg invalid "$2" --arg head "$head" --argjson exit "${3:-0}" --arg station "$(printf '%s' "$run" | cut -d/ -f4)" \
       '{v:1,kind:"station",run:$run,exit:$exit,seconds:1,usage:{input:null,output:null,cost_usd:null},result:(if $invalid!="" then null else {v:1,station:$station,outcome:$outcome,head:(if $outcome=="ask" then null else $head end),summary:"Recovery result",question:(if $outcome=="ask" then "Original question?" else null end),findings:[]} end),invalid_reason:(if $invalid=="" then null else $invalid end),ended:(now|floor)}' | c4_send station
   }
+  c4_standard_plan() {
+  sed '/^tracking:/d; s/profile: strict/profile: standard/; s/steps: alpha beta/steps: alpha/; /## beta /,/## Status/{/## Status/!d;}' "$project/docs/inprogress/plan.md" > "$c4/standard"
+  cat "$c4/standard" > "$project/docs/inprogress/plan.md"
+  git -C "$project" add docs/inprogress/plan.md; git -C "$project" commit -qm 'Standard recovery fixture'
+  base=$(git -C "$project" rev-parse HEAD)
+  sed -E "s/(rev=)[a-f0-9]{40}/\\1$base/" "$project/docs/inprogress/plan.md" > "$c4/standard"
+  cat "$c4/standard" > "$project/docs/inprogress/plan.md"
+  git -C "$project" add docs/inprogress/plan.md; git -C "$project" commit -qm 'Approve Standard fixture'
+  }
   # C-5: manual dispatch is a deliberate handoff, not an unsupported command.
   mkdir -p "$project/config/stations"
   for file in "$ROOT/config/stations/"*; do ln "$file" "$project/config/stations/${file##*/}"; done
@@ -3830,6 +3794,7 @@ NOTIFY
   git -C "$project" add config .agentic-flow-roles
   git -C "$project" commit -qm 'Configure manual stations'
   head=$(git -C "$project" rev-parse HEAD)
+  if [ "$part" = recovery ]; then
   c4_reset
   rc=0
   (cd "$project" && PATH="$bin:$PATH" XDG_CONFIG_HOME="$c4/operator" AGENTIC_WORKTREE_ROOT="$c4/worktrees" \
@@ -4239,13 +4204,7 @@ NOTIFY
   jq -e '.raised|any(.reason=="ledger-too-large")' "$c4/out" >/dev/null || fail 'oversize ledger not held'
   # Standard holds and clears must preserve a human's closed work issue.
   c4_reset
-  sed '/^tracking:/d; s/profile: strict/profile: standard/; s/steps: alpha beta/steps: alpha/; /## beta /,/## Status/{/## Status/!d;}' "$project/docs/inprogress/plan.md" > "$c4/standard"
-  cat "$c4/standard" > "$project/docs/inprogress/plan.md"
-  git -C "$project" add docs/inprogress/plan.md; git -C "$project" commit -qm 'Standard recovery fixture'
-  base=$(git -C "$project" rev-parse HEAD)
-  sed -E "s/(rev=)[a-f0-9]{40}/\\1$base/" "$project/docs/inprogress/plan.md" > "$c4/standard"
-  cat "$c4/standard" > "$project/docs/inprogress/plan.md"
-  git -C "$project" add docs/inprogress/plan.md; git -C "$project" commit -qm 'Approve Standard fixture'
+  c4_standard_plan
   rm "$state/issue-2.json" "$state/issue-3.json"
   jq '.body|=sub("topology:strict";"topology:standard")|.state="CLOSED"' "$state/issue-1.json" > "$state/next"; mv "$state/next" "$state/issue-1.json"
   jq -n '[{__typename:"ClosedEvent",createdAt:(now|todateiso8601),actor:{login:"human",__typename:"User"}}]' > "$state/1.timeline"
@@ -4263,6 +4222,11 @@ NOTIFY
   jq -e '.status=="plan closed"' "$c4/out" >/dev/null || fail 'closed plan was not recognized'
   [ "$(c4_count 1)" = "$count" ] && [ "$(jq -r .state "$state/issue-1.json")" = CLOSED ] || fail 'closed plan was reopened or journaled again'
   [ ! -e "$state/forbidden" ] || fail 'reconcile launched a station'
+  else
+  c4_standard_plan
+  local fixture_host
+  fixture_host=$(perl "$ROOT/scripts/lib/recovery.pl" host "$project/.git")
+  fi
 
   # A Codex launch must never inspect the real operator's home in this fixture.
   mkdir -p "$c4/home/.codex"
@@ -4403,6 +4367,7 @@ MODEL
     test_timing_end
   }
   . "$ROOT/scripts/lib/brief.sh"
+  if [ "$part" = recovery ]; then
   # A crash leaves the submit decision pending. Reconciliation must leave an
   # out-of-date budget decision for dispatch, even if the ledger still says green.
   local before_budget_fixture=$head budget_operator="$c4/operator/agentic-flow/config/owner/repo.conf"
@@ -4498,6 +4463,8 @@ if [ "${1:-}" = verify-step ]; then printf "verify\\n" >> "$C4_STATE/verifiers";
   rm -f "$budget_operator"
   head=$before_budget_fixture
   git -C "$project" reset --hard -q "$head"
+  fi
+  if [ "$part" = boundary ]; then
   # A dead launcher holds without an ask, including a crash after its station
   # record. Clearing the hold advances the generation with no journal resume.
   for fault in none after-station; do
@@ -4618,6 +4585,8 @@ REGRESSION
     [ "$(cat "$state/launches")" = 1 ] || fail "$point recovery relaunched completed work"
     [ "$(c4_count 1)" = 1 ] || fail "$point recovery duplicated or lost submit"
   done
+  fi
+  if [ "$part" = failure ]; then
   # Reviewer findings survive fresh packets and both stations resume their own session.
   c5_reset; printf 'bounce\n' > "$state/mode"
   c5_run 10
@@ -4744,6 +4713,8 @@ REGRESSION
   c5_reset; printf 'success\n' > "$state/mode"
   c5_run 0 --once
   [ -z "$(find "$LEDGER_DIR/runs" -name events.tail -o -name stderr.tail)" ] || fail 'valid station wrote diagnostic tails'
+  fi
+  if [ "$part" = limits ]; then
   # Limits are counted across controller invocations, rather than per launch.
   c5_reset; printf 'ask\n' > "$state/mode"
   c5_run 10
@@ -4815,10 +4786,75 @@ REGRESSION
     [ ! -e "$project/.git/agentic-flow/locks/controller-recovery" ] || fail "$signal leaked lock"
     ledger_read recovery | jq -e 'all(.[];.kind!="station")' >/dev/null || fail "$signal published incomplete station"
   done
+  fi
 )
-recovery_tests || fail 'controller recovery regressions failed'
+
+if should_run_scenario recovery recovery; then
+test_timing_begin block recovery
+# Projection receipts cross handoff_cmd's transaction subshell as JSON. Exercise
+# the real projector and receipt consumer, with only remote reads/writes stubbed.
+(
+  . "$ROOT/scripts/lib/controller.sh"
+  projection="$TMP/hold-projection"
+  mkdir -p "$projection"
+  git -C "$projection" init -q
+  cd "$projection" || exit 1
+  CT_TMP=$projection CT_REPAIRS='[]'
+  printf '{"labels":{"nodes":[]},"state":"OPEN"}\n' > "$projection/issue"
+  export AGENTIC_HANDOFF_TESTING=1 AGENTIC_HANDOFF_NO_LOCK=1
+  identity_repository() { printf 'fixture/repo\n'; }
+  workflow_load() { WORKFLOW_DATA=$(printf 'state\ttracker\topen\t-\topen\n'); }
+  read_review_policy() { :; }
+  journal_stamp() { cat >/dev/null; printf '{"plan":"projection"}\n'; }
+  journal_normalize() { cat; }
+  hold_replay() { cat >/dev/null; printf '[]\n'; }
+  workflow_state_labels() { printf '%s\n' -; }
+  workflow_labels() { printf 'needs-human\n'; }
+  handoff_read() {
+    HANDOFF_ISSUE=$(cat "$projection/issue")
+    HANDOFF_REPLAY='{"state":"open"}' JOURNAL_TOPOLOGY=tracker
+  }
+  handoff_gh() {
+    case "$1 $2" in
+      'issue view') printf '{"body":"fixture stamp"}\n' ;;
+      'issue edit') printf '{"labels":{"nodes":[]},"state":"OPEN"}\n' > "$projection/issue" ;;
+      *) return 1 ;;
+    esac
+  }
+  controller_repair 138 --labels-only hold-projection || fail 'correct projection reconciliation failed'
+  [ "$CT_REPAIRS" = '[]' ] || fail 'correct projection reported a repair'
+  printf '{"labels":{"nodes":[{"name":"needs-human"}]},"state":"OPEN"}\n' > "$projection/issue"
+  controller_repair 138 --labels-only hold-projection || fail 'hold drift reconciliation failed'
+  printf '%s' "$CT_REPAIRS" | jq -e '.==[{issue:138,kind:"hold-projection"}]' >/dev/null || fail 'hold drift did not report actual repair'
+  jq -e '.labels.nodes==[]' "$projection/issue" >/dev/null || fail 'hold drift was not repaired'
+  controller_repair 138 --labels-only hold-projection || fail 'repeated hold reconciliation failed'
+  printf '%s' "$CT_REPAIRS" | jq -e 'length==1' >/dev/null || fail 'no-op hold repair was repeated'
+) || fail 'hold projection receipts failed'
+controller_salvage_ledger_tests || fail 'controller salvage ledger regressions failed'
+controller_reuse_tests || fail 'controller verification reuse regressions failed'
+
+recovery_tests recovery || fail 'controller recovery regressions failed'
 test_timing_end
 fi # scenario
+
+if should_run_scenario boundary boundary; then
+test_timing_begin block boundary
+recovery_tests boundary || fail 'controller recovery boundary regressions failed'
+test_timing_end
+fi # scenario
+
+if should_run_scenario failure failure; then
+test_timing_begin block failure
+recovery_tests failure || fail 'controller recovery failure regressions failed'
+test_timing_end
+fi # scenario
+
+if should_run_scenario limits limits; then
+test_timing_begin block limits
+recovery_tests limits || fail 'controller recovery limits regressions failed'
+test_timing_end
+fi # scenario
+
 
 if should_run_scenario status status; then
 test_timing_begin block status

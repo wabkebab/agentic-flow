@@ -2,7 +2,8 @@
 # Render source-repository contracts. Installed projects receive the rendered files.
 set -euo pipefail
 
-ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=${AGENTIC_PROJECT_ROOT:-$(cd "$self_dir/.." && pwd -P)}
 CHECK=false
 case "${1:-}" in
   --check) CHECK=true ;;

@@ -44,7 +44,8 @@ fi
 # Resolve from this script, not the enclosing git worktree. A harness installed in a
 # monorepo subdirectory owns that subdirectory; `git rev-parse --show-toplevel` would make
 # doctor inspect the parent project instead.
-ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+ROOT=$(cd "$self_dir/.." && pwd -P)
 failures=0
 warnings=0
 TOKEN_RE="$(printf '{%s[A-Z][A-Z0-9_]*}%s' '{' '}')"
@@ -352,7 +353,7 @@ if [ "$SCOPE" = repo ] || [ "$SCOPE" = all ]; then
   if git_guard_probe "$ROOT"; then
     ok "active Git pre-commit hook blocks staged credentials"
   else
-    fail "active Git pre-commit scanner (set core.hooksPath to scripts/git-hooks or chain scripts/git-hooks/pre-commit)"
+    fail "active Git pre-commit scanner (install prek from https://prek.j178.dev, keep the secret-scan hook in .pre-commit-config.yaml, and run: prek install --scope repo -t pre-commit -t pre-push; with a custom core.hooksPath, chain scripts/git-hooks/pre-commit and prek run --hook-stage pre-commit)"
   fi
 
   echo

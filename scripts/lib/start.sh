@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Local plan worktree creation and post-merge cleanup.
 # shellcheck source=scripts/lib/config.sh
-. "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+. "${BASH_SOURCE[0]%/*}/config.sh"
 
 plan_worktree_path() { # <absolute git-common-dir> <plan-id>
   local root=${AGENTIC_WORKTREE_ROOT:-$1/agentic-flow/worktrees}
@@ -428,7 +428,7 @@ plan_clean() {
 }
 
 plan_worktree_cmd() {
-  local action=$1 id type=feature base=main branch='' fetch=true dry_run=false root common worktree record cli_dir
+  local action=$1 id type=feature base=main branch='' fetch=true dry_run=false root common worktree record cli_dir cli_src
   local lock='' scratch='' tip='' branch_ref='' made_branch=false made_worktree=false result=0
   shift
   if [ "$#" -eq 0 ]; then usage; return 2; fi
@@ -448,7 +448,8 @@ plan_worktree_cmd() {
     esac
   done
   case "$type" in feature|security) ;; *) plan_error "unknown plan type: $type"; return 2 ;; esac
-  cli_dir=$(cd "$(dirname "$0")" && pwd -P) || return 3
+  case $0 in */*) cli_src=${0%/*} ;; *) cli_src=. ;; esac
+  cli_dir=$(cd "${cli_src:-/}" && pwd -P) || return 3
   root=$(git rev-parse --show-toplevel) && cd "$root" || return 3
   common=$(git rev-parse --path-format=absolute --git-common-dir) && common=$(cd "$common" && pwd -P) || return 3
   worktree=$(plan_worktree_path "$common" "$id")

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Human-only clarification approval; the hook blocks agent invocations.
 # shellcheck disable=SC1091
-. "$(dirname "${BASH_SOURCE[0]}")/brief.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/review-policy.sh"
+. "${BASH_SOURCE[0]%/*}/brief.sh"
+. "${BASH_SOURCE[0]%/*}/review-policy.sh"
 # shellcheck source=scripts/lib/config.sh
-. "$(dirname "${BASH_SOURCE[0]}")/config.sh"
-APPROVE_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+. "${BASH_SOURCE[0]%/*}/config.sh"
+APPROVE_LIB=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)
 
 approve_cmd() (
   [ "$#" -ge 3 ] && [ "$2" = --by ] || return 2

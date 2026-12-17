@@ -9,7 +9,8 @@
 # Non-terminal runs leave the candidates for a hand merge.
 set -euo pipefail
 
-SRC=$(cd "$(dirname "$0")/.." && pwd -P)
+case $0 in */*) self_dir=${0%/*} ;; *) self_dir=. ;; esac
+SRC=$(cd "$self_dir/.." && pwd -P)
 PROJECT_NAME=""
 OWNER_LOGIN=""
 STACK=""
@@ -36,7 +37,7 @@ die() {
 detect_stack() {
   local target="$1" profile_file profile marker
   for profile_file in "$SRC"/profiles/*.tsv; do
-    profile=$(basename "$profile_file" .tsv)
+    profile=${profile_file##*/}; profile=${profile%.tsv}
     [ "$profile" = generic ] && continue
     while IFS="$(printf '\t')" read -r key marker; do
       [ "$key" = detect ] || continue
@@ -50,9 +51,10 @@ detect_stack() {
 }
 
 available_profiles() {
-  local profile_file names=""
+  local profile_file profile_name names=""
   for profile_file in "$SRC"/profiles/*.tsv; do
-    names="${names}${names:+|}$(basename "$profile_file" .tsv)"
+    profile_name=${profile_file##*/}
+    names="${names}${names:+|}${profile_name%.tsv}"
   done
   printf '%s\n' "$names"
 }
@@ -210,6 +212,10 @@ if [ "$DRY" = true ]; then
   echo "Dry run only; no files were initialized."
   exit 0
 fi
+
+# The Git hooks need prek. Stop before the first write, so a failed init leaves nothing behind.
+command -v prek >/dev/null 2>&1 \
+  || die "prek is required for the Git hooks. Install it (https://prek.j178.dev), then run init again."
 
 if [ ! -d "$DST" ]; then
   mkdir -p "$DST"

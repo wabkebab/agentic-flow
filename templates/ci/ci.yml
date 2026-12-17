@@ -13,6 +13,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -114,6 +115,7 @@ jobs:
   # ── The gate itself ──────────────────────────────────────────────────────────
   # Steps stay thin and call Make targets: CI green must mean the same thing as
   # local green. If something here can't be a Make target, the Makefile is incomplete.
+  # A draft PR runs `make check` only. `ready_for_review` starts the test suite and build.
   app:
     name: App checks
     needs: changes
@@ -155,21 +157,37 @@ jobs:
           tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/shellcheck-$SHELLCHECK_VERSION" >> "$GITHUB_PATH"
 
+      # prek installs the Git hooks. Pin the version and the archive checksum, as for
+      # ShellCheck.
+      - name: Install pinned prek
+        env:
+          PREK_VERSION: v0.6.1
+          PREK_SHA256: 438cfd5f6d9eb0e9159c62132e45bd988d352858ee60a0dc2d5edb47729d512e
+        run: |
+          archive="prek-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/j178/prek/releases/download/$PREK_VERSION/$archive"
+          echo "$PREK_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/prek-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+
       - name: Fast gate (type-check + lint)
         run: make check
       - name: Repo-scope scaffold doctor
         run: |
-          git config --get core.hooksPath >/dev/null || git config --local core.hooksPath scripts/git-hooks
+          prek install --scope repo -t pre-commit -t pre-push
           scripts/doctor.sh --check --scope repo --skip-make-check
       - name: Test suite
+        if: ${{ !github.event.pull_request.draft }}
         env:
           AGENTIC_BASE_REF: origin/${{ github.base_ref }}
         run: make test
       - name: Build
+        if: ${{ !github.event.pull_request.draft }}
         run: make build
       - name: Record green App result
         id: app_green
-        if: success() && needs.changes.outputs.app_key != ''
+        if: success() && needs.changes.outputs.app_key != '' && !github.event.pull_request.draft
         continue-on-error: true
         env:
           APP_CACHE_FILE: ${{ runner.temp }}/agentic-flow-app-green
@@ -177,7 +195,7 @@ jobs:
           printf '%s/%s/actions/runs/%s/attempts/%s\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$APP_CACHE_FILE"
       - name: Save green App result
-        if: success() && steps.app_green.outcome == 'success'
+        if: success() && steps.app_green.outcome == 'success' && !github.event.pull_request.draft
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
