@@ -2280,11 +2280,11 @@ race_frozen="$ROOT/scripts/tests/fixtures/stations/journal-0.21.0.sh"
 race_hit=$(find "$ROOT/scripts" -type f | LC_ALL=C sort | while IFS= read -r race_file; do
   [ "$race_file" != "$race_frozen" ] || continue
   case $race_file in
-    *.sh) ;;
-    *)
+    (*.sh) ;;
+    (*)
       race_first=
       IFS= read -r race_first < "$race_file" || true
-      case $race_first in '#!'*bash*|'#!/bin/sh'*|'#!'*' sh'*) ;; *) continue ;; esac
+      case $race_first in ('#!'*bash*|'#!/bin/sh'*|'#!'*' sh'*) ;; (*) continue ;; esac
       ;;
   esac
   grep -HnE "$race_re" "$race_file" || true
