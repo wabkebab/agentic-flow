@@ -2985,5 +2985,11 @@ GH
   GH_ERROR='HTTP 404: Not Found'
   expect_calls 1 1 issue view 1
 
+  export GH_LABELS='agent:claude agent:codex agent:opencode needs-review needs-execution needs-closing Needs-Human'
+  "$ROOT/scripts/create-tags.sh" --check --repo example/project >/dev/null || fail 'complete label set reported missing'
+  GH_LABELS=${GH_LABELS% *}
+  rc=0; "$ROOT/scripts/create-tags.sh" --check --repo example/project > "$fixture/out" || rc=$?
+  [ "$rc" -eq 1 ] || fail 'missing label not reported'
+  grep -Fq 'needs-human' "$fixture/out" || fail 'missing label not named'
 )
 read_and_label_contract_tests
