@@ -482,7 +482,7 @@ fi
 
 # Labels live on GitHub, so portable --scope repo skips them.
 if [ "$SCOPE" != repo ] && [ -x "$ROOT/scripts/create-tags.sh" ] &&
-  git -C "$ROOT" config --get-regexp '^remote\..*\.url$' 2>/dev/null | grep -q 'github\.com'; then
+  grep -q 'github\.com' < <(git -C "$ROOT" config --get-regexp '^remote\..*\.url$' 2>/dev/null); then
   label_rc=0
   label_report=$(cd "$ROOT" && scripts/create-tags.sh --check 2>/dev/null) || label_rc=$?
   case "$label_rc" in

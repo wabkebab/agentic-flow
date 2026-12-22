@@ -2975,6 +2975,7 @@ GH
     [ "$rc" -eq "$want" ] || fail "unexpected status $rc for gh $1 $2"
     [ "$(wc -l < "$GH_CALLS")" -eq "$calls" ] || fail "unexpected attempt count for gh $1 $2"
   }
+  # shellcheck disable=SC2016 # $n is a GraphQL variable.
   expect_calls 0 3 api graphql -f 'query=query($n:Int!){x}'
   [ "$(cat "$fixture/out")" = ok ] || fail 'retried read lost or duplicated output'
   expect_calls 1 1 api graphql -f 'query=mutation{x}'
@@ -3002,12 +3003,12 @@ stamp_mismatch_tests() (
   good='{"tracker":1,"issues":[{"number":1,"step":"tracker","topology":"tracker","policy":"P"},
     {"number":2,"step":"s-1","topology":"step-strict","policy":"P"},
     {"number":3,"step":"s-2","topology":"step-strict","policy":"P"}]}'
-  handoff_drift() { printf '%s\n' "$report"; }
-  report=$good
+  handoff_drift() { printf '%s\n' "$stamp_report"; }
+  stamp_report=$good
   controller_check 2> "$CT_TMP/err" || fail 'matching stamps refused'
   expect_problem() { # jq edit of the good report, expected detail
     local rc=0
-    report=$(jq -c "$1" <<< "$good")
+    stamp_report=$(jq -c "$1" <<< "$good")
     controller_check 2> "$CT_TMP/err" || rc=$?
     [ "$rc" -eq 3 ] || fail "stamp mismatch returned $rc"
     grep -Fq "stamped issues differ from the approved plan: $2" "$CT_TMP/err" || fail "stamp mismatch not named: $2"

@@ -166,7 +166,7 @@ fi
 
 # A hold needs its labels on GitHub; report any that an install or update lacks.
 if [ "$DRY" = false ] && [ -x "$DST/scripts/create-tags.sh" ] &&
-  git -C "$DST" config --get-regexp '^remote\..*\.url$' 2>/dev/null | grep -q 'github\.com'; then
+  grep -q 'github\.com' < <(git -C "$DST" config --get-regexp '^remote\..*\.url$' 2>/dev/null); then
   label_rc=0
   label_report=$(cd "$DST" && scripts/create-tags.sh --check 2>/dev/null) || label_rc=$?
   [ "$label_rc" -ne 1 ] || echo "warning: $label_report (run scripts/create-tags.sh in the target)" >&2
