@@ -15,7 +15,28 @@ handoff_metrics_row() { # number step issue-file replay-file; admitted events on
 }
 
 handoff_error() { echo "handoff: $*" >&2; }
-handoff_gh() { # Never persist credentials or print them in diagnostics.
+handoff_gh_read_only() { # gh arguments
+  local arg
+  case "${1:-} ${2:-}" in
+    'issue view'|'issue list'|'pr view'|'pr list'|'repo view') return 0 ;;
+    'api graphql')
+      for arg in "$@"; do case "$arg" in query=mutation*) return 1 ;; esac; done
+      return 0 ;;
+    api\ *)
+      for arg in "$@"; do
+        case "$arg" in -X*|--method*|--input*|-f*|-F*|--field*|--raw-field*) return 1 ;; esac
+      done
+      return 0 ;;
+  esac
+  return 1
+}
+
+handoff_gh() {
+  if handoff_gh_read_only "$@"; then review_retry handoff_gh_once "$@"
+  else handoff_gh_once "$@"; fi
+}
+
+handoff_gh_once() { # Never persist credentials or print them in diagnostics.
   if [ -n "${HANDOFF_TOKEN:-}" ]; then
     GH_TOKEN=$HANDOFF_TOKEN review_bounded gh "$@"
   elif [ -z "${AGENTIC_REQUIRE_IDENTITY:-}" ] || [ -n "${GH_TOKEN:-}" ]; then

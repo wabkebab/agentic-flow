@@ -2951,3 +2951,39 @@ config_contract_tests() (
   done
 )
 config_contract_tests
+
+read_and_label_contract_tests() (
+  . "$ROOT/scripts/lib/review-policy.sh"
+  . "$ROOT/scripts/lib/handoff.sh"
+  fixture="$TMP/read-retry"
+  mkdir -p "$fixture/bin"
+  cat > "$fixture/bin/gh" <<'GH'
+#!/usr/bin/env bash
+if [ "$1 $2" = 'label list' ]; then printf '%s\n' $GH_LABELS; exit 0; fi
+echo call >> "$GH_CALLS"
+[ "$(wc -l < "$GH_CALLS")" -gt "$GH_FAILURES" ] || { echo "$GH_ERROR" >&2; exit 1; }
+echo ok
+GH
+  chmod +x "$fixture/bin/gh"
+  export PATH="$fixture/bin:$PATH" GH_CALLS="$fixture/calls" GH_TOKEN=fixture AGENTIC_READ_RETRY_S=0
+  export GH_ERROR='Post "https://api.github.com/graphql": unexpected EOF' GH_FAILURES=2
+  expect_calls() { # status, calls, gh arguments
+    local want=$1 calls=$2 rc=0
+    shift 2
+    : > "$GH_CALLS"
+    handoff_gh "$@" > "$fixture/out" 2>/dev/null || rc=$?
+    [ "$rc" -eq "$want" ] || fail "unexpected status $rc for gh $1 $2"
+    [ "$(wc -l < "$GH_CALLS")" -eq "$calls" ] || fail "unexpected attempt count for gh $1 $2"
+  }
+  expect_calls 0 3 api graphql -f 'query=query($n:Int!){x}'
+  [ "$(cat "$fixture/out")" = ok ] || fail 'retried read lost or duplicated output'
+  expect_calls 1 1 api graphql -f 'query=mutation{x}'
+  expect_calls 1 1 issue comment 1 --body-file x
+  expect_calls 1 1 api repos/example/project/pulls/1/merge --method PUT
+  GH_FAILURES=9
+  expect_calls 1 3 issue view 1
+  GH_ERROR='HTTP 404: Not Found'
+  expect_calls 1 1 issue view 1
+
+)
+read_and_label_contract_tests
