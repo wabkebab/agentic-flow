@@ -2993,3 +2993,33 @@ GH
   grep -Fq 'needs-human' "$fixture/out" || fail 'missing label not named'
 )
 read_and_label_contract_tests
+
+stamp_mismatch_tests() (
+  . "$ROOT/scripts/lib/controller.sh"
+  CT_TMP="$TMP/stamp-mismatch"
+  mkdir -p "$CT_TMP"
+  CT_SPEC='{"policy":"P","profile":"strict","steps":[{"id":"s-1"},{"id":"s-2"}]}'
+  good='{"tracker":1,"issues":[{"number":1,"step":"tracker","topology":"tracker","policy":"P"},
+    {"number":2,"step":"s-1","topology":"step-strict","policy":"P"},
+    {"number":3,"step":"s-2","topology":"step-strict","policy":"P"}]}'
+  handoff_drift() { printf '%s\n' "$report"; }
+  report=$good
+  controller_check 2> "$CT_TMP/err" || fail 'matching stamps refused'
+  expect_problem() { # jq edit of the good report, expected detail
+    local rc=0
+    report=$(jq -c "$1" <<< "$good")
+    controller_check 2> "$CT_TMP/err" || rc=$?
+    [ "$rc" -eq 3 ] || fail "stamp mismatch returned $rc"
+    grep -Fq "stamped issues differ from the approved plan: $2" "$CT_TMP/err" || fail "stamp mismatch not named: $2"
+  }
+  expect_problem '.issues=[]' 'no issues are stamped'
+  expect_problem '.issues[1].policy="Q"' '#2 is pinned to "Q", the plan says "P"'
+  expect_problem '.issues[2].step="s-1"' 'step s-1 is on #2 and #3'
+  expect_problem 'del(.issues[2])' 'no issue for step s-2'
+  expect_problem '.issues+=[{"number":4,"step":"s-9","topology":"step-strict","policy":"P"}]' \
+    '#4 is stamped for s-9, which is not in the plan'
+  expect_problem 'del(.issues[0])' 'strict plan needs one tracker issue, found 0'
+  CT_SPEC='{"policy":"P","profile":"standard","steps":[{"id":"s-1"}]}'
+  expect_problem 'del(.issues[0,2])' 'standard plan needs exactly one work issue'
+)
+stamp_mismatch_tests
