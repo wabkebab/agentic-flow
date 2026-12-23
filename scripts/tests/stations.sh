@@ -1189,7 +1189,7 @@ station_run 0 1 approve --as reviewer --head "$STATION_B"
 # The approval posted above carried a body that repeated the compatibility marker.
 [ "$(jq -r '.comments.nodes[-1].body' "$STATION_STATE/1.json" | grep -c '^agentic-flow-review:')" = 1 ] \
   || fail 'handoff posted the compatibility marker twice'
-jq -r '.comments.nodes[-1].body' "$STATION_STATE/1.json" | grep -Fxq 'Review note' \
+jq -r '.comments.nodes[-1].body' "$STATION_STATE/1.json" | grep -Fx 'Review note' >/dev/null \
   || fail "handoff dropped the reviewer note: $(jq -c '.comments.nodes[-1]' "$STATION_STATE/1.json")"
 station_run 0 2 reconcile --json
 [ "$(station_count 1)" = 4 ] && [ "$(station_count 2)" = 1 ] || fail 'notify crash recovery duplicated comments'

@@ -513,6 +513,7 @@ ci_app_cache_tests() ( # <workflow> <job holding the green-result steps> <ci-gat
 
   for gate_job in "$@"; do
     for result in skipped failure cancelled; do
+      # shellcheck disable=SC2016 # the ${{ }} text is a literal workflow expression
       body=$(ci_job_step "$workflow" ci-gate 'Assert no upstream job failed or was cancelled' \
         | sed -n '/^        run: |$/,$s/^          //p' \
         | sed -e "s/\${{ needs\.$gate_job\.result }}/$result/g" -e 's/${{ needs\.[a-z-]*\.result }}/success/g')
@@ -1470,7 +1471,7 @@ for cadence_file in AGENTS.md CLAUDE.md templates/harness/AGENTS.md templates/ha
     CLAUDE.md) active_scope claude || continue ;;
   esac
   tr '\n' ' ' < "$ROOT/$cadence_file" | sed 's/[[:space:]][[:space:]]*/ /g' \
-    | grep -Fq "$cadence_contract" || fail "gate cadence missing from $cadence_file"
+    | grep -F "$cadence_contract" >/dev/null || fail "gate cadence missing from $cadence_file"
 done
 # S-9: the workflow is generated once; installed projects keep rendered contracts.
 if [ -d "$ROOT/templates/shared" ]; then
@@ -1717,7 +1718,7 @@ stamp_prefix_violations=$(
 ) || fail 'could not audit plan stamp readers'
 [ -z "$stamp_prefix_violations" ] || fail "plan stamp prefix outside journal.sh: $stamp_prefix_violations"
 printf '%s\n' 'scripts/example.sh:1:grep "^<!-- agentic-flow:plan:"' | unexpected_stamp_prefixes |
-  grep -Fq 'scripts/example.sh' || fail 'plan stamp prefix audit missed bare line selection'
+  grep -F 'scripts/example.sh' >/dev/null || fail 'plan stamp prefix audit missed bare line selection'
 
 mkdir -p "$WORKFLOW_FIX/scripts/lib" "$WORKFLOW_FIX/scripts/hooks"
 cp "$ROOT/config/workflow.tsv" "$WORKFLOW_FIX/config/workflow.tsv"
@@ -2582,33 +2583,33 @@ memceil_index() { # <entry-count>
 memceil_run() { AGENTIC_PROJECT_ROOT="$MEMCEIL" "$ROOT/scripts/check-memory-index.sh" 2>&1 || true; }
 
 memceil_index 60
-memceil_run | grep -q "50-line ceiling" \
+memceil_run | grep "50-line ceiling" >/dev/null \
   && fail "the scaffold-only memory ceiling fired in an adopted project — adopters must be allowed their own memories"
 touch "$MEMCEIL/scripts/export.sh"
-memceil_run | grep -q "50-line ceiling" \
+memceil_run | grep "50-line ceiling" >/dev/null \
   || fail "the scaffold memory ceiling did not fire on a 60-entry index inside the scaffold"
 rm -f "$MEMCEIL/scripts/export.sh"
 memceil_index 205
-memceil_run | grep -q "200-line read limit" \
+memceil_run | grep "200-line read limit" >/dev/null \
   || fail "the harness read-limit ceiling did not fire on a 205-entry index in an adopted project"
 
 # The three ways an index rots apart from size. Same fixture, one entry, so each failure is
 # unambiguous.
 memceil_index 1
 printf -- '---\nid: orphan\n---\nbody\n' > "$MEMCEIL/docs/memory/orphan.md"
-memceil_run | grep -q "has no line in docs/MEMORY.md" \
+memceil_run | grep "has no line in docs/MEMORY.md" >/dev/null \
   || fail "an entry file with no index line was not reported"
 rm -f "$MEMCEIL/docs/memory/orphan.md"
 
 # shellcheck disable=SC2016 # literal Markdown backticks, not command substitution.
 printf '| `ghost` | trap | nothing backs this |\n' >> "$MEMCEIL/docs/MEMORY.md"
-memceil_run | grep -q "has a row for ghost" \
+memceil_run | grep "has a row for ghost" >/dev/null \
   || fail "an index row with no entry file was not reported"
 
 memceil_index 1
 # shellcheck disable=SC2016 # literal Markdown backticks, not command substitution.
 printf 'cites `scripts/does-not-exist.sh:12`\n' >> "$MEMCEIL/docs/memory/e0.md"
-memceil_run | grep -q "does not exist" \
+memceil_run | grep "does not exist" >/dev/null \
   || fail "a memory citing a nonexistent path was not reported"
 
 # The cited file has to exist in the fixture, or this lands on the "does not exist" branch and
@@ -2618,7 +2619,7 @@ mkdir -p "$MEMCEIL/config"
 printf 'a\nb\nc\n' > "$MEMCEIL/config/payload.tsv"
 # shellcheck disable=SC2016 # literal Markdown backticks, not command substitution.
 printf 'cites `config/payload.tsv:99999`\n' >> "$MEMCEIL/docs/memory/e0.md"
-memceil_run | grep -q "has only 3 lines" \
+memceil_run | grep "has only 3 lines" >/dev/null \
   || fail "a memory citing a line past end-of-file was not reported"
 
 # A description is prose and will contain inline code spans. Only the first table cell names an
@@ -2630,7 +2631,7 @@ printf '| `e0` | trap | mentions `cp` and `merge-policy` inline |\n' > "$MEMCEIL
 { printf '# MEMORY.md\n\n| Entry | Type | Description |\n|---|---|---|\n'; cat "$MEMCEIL/docs/MEMORY.md.body"; } \
   > "$MEMCEIL/docs/MEMORY.md"
 rm -f "$MEMCEIL/docs/MEMORY.md.body"
-memceil_run | grep -q "memory index ok" \
+memceil_run | grep "memory index ok" >/dev/null \
   || fail "inline code spans in a description were misread as entry filenames"
 
 rm -rf "$MEMCEIL"
