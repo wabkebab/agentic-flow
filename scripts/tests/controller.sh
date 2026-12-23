@@ -499,6 +499,7 @@ c6_tests || fail 'shipping regressions failed'
 
 single_push_tests() (
   . "$ROOT/scripts/lib/ship.sh"
+  . "$ROOT/scripts/lib/close-out-attestation.sh"
   local fixture="$TMP/single-push" stored="$TMP/single-push-state" rev tip rc mode ready
   local source=docs/inprogress/plan.md dest=docs/done/plan.md
   mkdir -p "$fixture" "$stored"
@@ -555,6 +556,10 @@ steps: alpha
 - **Memory:** pending
 SHIP_DOC
   printf '%s\n' fixture > fixture.txt
+  mkdir -p .agentic-flow
+  printf '%s\n' inventory.txt > .agentic-flow/path-inventories
+  printf '%s\n' "$source" "prefix $source" "$source" > inventory.txt
+  command git add -- .agentic-flow/path-inventories inventory.txt
   export FIXTURE_SCRIPTS="$ROOT/scripts" SHIP_TEST_STATE=$stored SHIP_TEST_MODE=''
   cat > scripts/docs-index.sh <<'INDEX'
 #!/usr/bin/env bash
@@ -564,6 +569,9 @@ printf 'prep\n' >> "$SHIP_TEST_STATE/actions"
 if [ "$SHIP_TEST_MODE" = prep-stray ]; then
   printf '%s\n' stray >> fixture.txt
   command git add -- fixture.txt
+elif [ "$SHIP_TEST_MODE" = prep-extra ]; then
+  printf 'extra\n' >> inventory.txt
+  command git add -- inventory.txt
 fi
 INDEX
   cat > scripts/lifecycle-status.sh <<'LIFECYCLE'
@@ -591,7 +599,7 @@ LIFECYCLE
 #!/usr/bin/env bash
 printf 'commit\n' >> "$SHIP_TEST_STATE/actions"
 [ "$1" = commit ] && [ "$3" = 'Close out Single push.' ] && [ "$6" = -- ] &&
-  [ "$7 $8 $9" = 'docs/README.md docs/done/plan.md docs/inprogress/plan.md' ] || exit 37
+  [ "$7 $8 $9 ${10}" = 'docs/README.md docs/done/plan.md docs/inprogress/plan.md inventory.txt' ] || exit 37
 case "$SHIP_TEST_MODE" in
   commit-fail) exit 38 ;;
   commit-noop) exit 0 ;;
@@ -668,7 +676,8 @@ CLOSER
         if [ "${SHIP_FORCE_GATE:-false}" = true ] && [ -e "$record" ]; then
           printf 'record was present at force gate start\n' >> "$stored/actions"
         fi
-        [ "$gate_result" = pass ] ;;
+        [ "$gate_result" = pass ] &&
+          grep -Fxq "$dest" inventory.txt && ! grep -Fxq "$source" inventory.txt ;;
       *) return 99 ;;
     esac
   }
@@ -691,7 +700,34 @@ CLOSER
   close_out_cmd prep "$source" --dry-run > "$stored/out" || fail 'close-out prep failed in a linked worktree'
   grep -Fq "Would move $source to $dest" "$stored/out" && [ -z "$(git status --porcelain)" ] ||
     fail 'close-out dry run changed or omitted the worktree paths'
-  for mode in dirty prep-stray commit-fail commit-noop manual create-fail ci-fail automatic happy; do
+  grep -Fq 'Would update and stage inventory.txt' "$stored/out" || fail 'dry run omitted inventory'
+  (
+    close_out_cmd prep "$source" || fail 'inventory prep failed'
+    printf '%s\n' "$dest" "prefix $source" "$dest" > "$stored/expected-inventory"
+    cmp -s inventory.txt "$stored/expected-inventory" || fail 'inventory replacement was not exact'
+    tree=$(command git write-tree)
+    close_out_delta "$PWD" "$tip" "$tree" "$source" "$dest" "$stored" || fail 'inventory delta rejected valid replacement'
+    printf 'extra\n' >> inventory.txt
+    command git add -- inventory.txt
+    tree=$(command git write-tree)
+    if close_out_delta "$PWD" "$tip" "$tree" "$source" "$dest" "$stored"; then
+      fail 'inventory delta accepted an extra edit'
+    fi
+    cat "$stored/expected-inventory" > inventory.txt
+    printf 'fixture.txt\n' >> .agentic-flow/path-inventories
+    command git add -- inventory.txt .agentic-flow/path-inventories
+    tree=$(command git write-tree)
+    if close_out_delta "$PWD" "$tip" "$tree" "$source" "$dest" "$stored"; then
+      fail 'inventory delta accepted a declaration edit'
+    fi
+    command git reset --hard "$tip" >/dev/null
+    printf '../outside\n' > .agentic-flow/path-inventories
+    command git add -- .agentic-flow/path-inventories
+    command git commit -qm invalid-inventory
+    if close_out_cmd prep "$source"; then fail 'prep accepted invalid inventory declaration'; fi
+  ) || return 1
+  command git reset --hard "$tip" >/dev/null
+  for mode in dirty prep-stray prep-extra commit-fail commit-noop manual create-fail ci-fail automatic happy; do
     command git reset --hard "$tip" >/dev/null
     rm -f "$stored/pr" "$stored/remote-head" "$stored/pr-body" "$record"
     : > "$stored/actions"
@@ -709,7 +745,7 @@ CLOSER
     fi
     case "$mode" in
       dirty) [ "$rc" = 1 ] && [ ! -s "$stored/actions" ] || fail 'stray staged file reached preparation' ;;
-      prep-stray) [ "$rc" = 1 ] && [ "$(cat "$stored/actions")" = prep ] || fail 'closer saw an unexpected staged path' ;;
+      prep-stray|prep-extra) [ "$rc" = 1 ] && [ "$(cat "$stored/actions")" = prep ] || fail 'closer saw an unexpected staged path' ;;
       commit-fail|commit-noop)
         [ "$rc" = 1 ] && [ "$(paste -sd '|' "$stored/actions")" = 'prep|commit' ] || fail "ship continued after $mode: $(cat "$stored/out")"
         [ -n "$(git diff --cached --name-only)" ] || fail 'closer failure discarded staging'
@@ -721,7 +757,7 @@ CLOSER
       manual)
         [ "$rc" = 0 ] && [ "$(cat "$stored/actions")" = prep ] || fail 'manual close-out pushed before the commit'
         grep -Fxq -- '- **Implementation PR:** source=final-approval' "$dest" || fail 'manual prep omitted the PR source'
-        [ "$(git diff --cached --name-only --no-renames)" = "$(printf '%s\n' docs/README.md "$dest" "$source")" ] || fail 'prep staged the wrong paths'
+        [ "$(git diff --cached --name-only --no-renames)" = "$(printf '%s\n' docs/README.md "$dest" "$source" inventory.txt)" ] || fail 'prep staged the wrong paths'
         git commit -qm manual
         ship_cmd ship "$source" > "$stored/out" 2>&1 || fail "ship could not resume a manual commit: $(cat "$stored/out")" ;;
       create-fail)

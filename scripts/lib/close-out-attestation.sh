@@ -32,8 +32,11 @@ close_out_delta() { # root from to source-doc done-doc tmp; diagnostics on stdou
       case "$mode" in ''|'100644 blob '*) ;; *) printf '%s (non-regular document mode)\n' "$path"; return 1 ;; esac
     done
   done
-  git -C "$root" diff --name-only --no-renames "$from" "$to" > "$tmp/paths" || return 1
-  while IFS= read -r path; do
+  close_out_inventories "$root" "$from" "$source" "$done_doc" "$tmp/inventories" || {
+    echo 'invalid .agentic-flow/path-inventories declaration'; return 1;
+  }
+  git -C "$root" diff --name-only --no-renames -z "$from" "$to" > "$tmp/paths" || return 1
+  while IFS= read -r -d '' path; do
     case "$path" in
       "$source"|"$done_doc") ;;
       docs/README.md)
@@ -42,7 +45,11 @@ close_out_delta() { # root from to source-doc done-doc tmp; diagnostics on stdou
         before=$(close_out_index_normalize < "$tmp/index-before" | git hash-object --stdin) || return 1
         after=$(close_out_index_normalize < "$tmp/index-after" | git hash-object --stdin) || return 1
         if [ "$before" != "$after" ]; then printf '%s (outside generated region)\n' "$path"; invalid=true; fi ;;
-      *) printf '%s\n' "$path"; invalid=true ;;
+      *)
+        if ! grep -Fxq -- "$path" "$tmp/inventories" ||
+           ! close_out_inventory_delta "$root" "$from" "$to" "$path" "$source" "$done_doc" "$tmp"; then
+          printf '%s\n' "$path"; invalid=true
+        fi ;;
     esac
   done < "$tmp/paths"
   old_doc=$source new_doc=$done_doc

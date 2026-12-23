@@ -553,12 +553,26 @@ ship_final_approve() {
   handoff_comment "$tracker" "$HANDOFF_TMP/final-comment"
 }
 ship_commit_close_out() {
-  local closer=$1 dest="docs/done/${SHIP_DOC##*/}" staged head tracking untracked
+  local closer=$1 dest="docs/done/${SHIP_DOC##*/}" staged head tracking untracked path
   local -a paths=(docs/README.md "$dest" "$SHIP_DOC")
-  # Include both ends of the move and compare NUL-delimited output so a
-  # staged pathname cannot masquerade as part of the expected list.
+  staged=$(git write-tree) || return 1
+  close_out_inventories "$SHIP_ROOT" "$SHIP_HEAD" "$SHIP_DOC" "$dest" "$HANDOFF_TMP/inventories" || return 1
   git diff --cached --name-only --no-renames -z > "$HANDOFF_TMP/staged-paths" || return 1
-  if ! printf '%s\0' "${paths[@]}" | cmp -s "$HANDOFF_TMP/staged-paths" -; then
+  while IFS= read -r -d '' path; do
+    case "$path" in
+      docs/README.md|"$dest"|"$SHIP_DOC") ;;
+      *)
+        if ! grep -Fxq -- "$path" "$HANDOFF_TMP/inventories" ||
+           ! close_out_inventory_delta "$SHIP_ROOT" "$SHIP_HEAD" "$staged" "$path" "$SHIP_DOC" "$dest" "$HANDOFF_TMP"; then
+          ship_error 'staged paths differ from the prepared close-out'
+          git diff --cached --name-status --no-renames >&2
+          return 1
+        fi
+        paths+=("$path") ;;
+    esac
+  done < "$HANDOFF_TMP/staged-paths"
+  # Compare NUL-delimited paths, including both ends of the move.
+  if ! printf '%s\0' "${paths[@]}" | LC_ALL=C perl -0e 'print sort <STDIN>' | cmp -s "$HANDOFF_TMP/staged-paths" -; then
     ship_error 'staged paths differ from the prepared close-out'
     git diff --cached --name-status --no-renames >&2
     return 1
@@ -567,14 +581,14 @@ ship_commit_close_out() {
   git diff --quiet && [ -z "$untracked" ] || {
     ship_error 'worktree changed during close-out preparation'; return 1;
   }
-  staged=$(git write-tree) || return 1
+  [ "$(git write-tree)" = "$staged" ] || return 1
   tracking=$(sed -n 's/^- \*\*Tracking issue:\*\* url=//p' "$dest")
   [[ "$tracking" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[1-9][0-9]*$ ]] || return 1
   # The nested commit does not pass through the agent's PreToolUse hook.
   # Run the same staged scan here before invoking the configured wrapper.
   printf '%s\n' '{"tool_input":{"command":"git commit"}}' |
     "$SHIP_ROOT/scripts/hooks/scan-secrets.sh" || return 1
-  if ! "$closer" commit -m "Close out $SHIP_TITLE." \
+  if ! GIT_LITERAL_PATHSPECS=1 "$closer" commit -m "Close out $SHIP_TITLE." \
       -m "Record the approved steps and prepare the plan for final review on $tracking." -- "${paths[@]}"; then
     ship_error "close-out commit failed with $closer; prepared paths:"
     printf '  %s\n' "${paths[@]}" >&2

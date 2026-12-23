@@ -7,6 +7,54 @@
 
 close_out_error() { printf 'close-out: %s\n' "$*" >&2; }
 
+# Read the declaration from a trusted tree. Treat paths literally and reject
+# special files, traversal, duplicates and harness policy before using entries.
+close_out_inventory_mode() {
+  local entry
+  entry=$(GIT_LITERAL_PATHSPECS=1 git -C "$1" ls-tree "$2" -- "$3") || return 1
+  case "$entry" in
+    '100644 blob '*|'100755 blob '*) printf '%s\n' "${entry%% *}" ;;
+    *) return 1 ;;
+  esac
+}
+
+close_out_inventories() ( # root revision source destination output
+  local root=$1 revision=$2 source=$3 dest=$4 output=$5
+  local list=.agentic-flow/path-inventories entry path size
+  : > "$output" || return 1
+  entry=$(git -C "$root" ls-tree "$revision" -- "$list") || return 1
+  [ -n "$entry" ] || return 0
+  close_out_inventory_mode "$root" "$revision" "$list" >/dev/null || return 1
+  size=$(git -C "$root" cat-file -s "$revision:$list") || return 1
+  [ "$size" -le 65536 ] || return 1
+  git -C "$root" show "$revision:$list" > "$output" || return 1
+  # Validate raw bytes before Bash read (which can discard NUL).
+  perl -ne 'exit 1 if /[\x00-\x09\x0b-\x1f\x7f]/; exit 1 if $. > 256' "$output" || return 1
+  while IFS= read -r path || [ -n "$path" ]; do
+    case "$path" in
+      ''|/*|*/|*//*|"$source"|"$dest"|docs/README.md|config|config/*|.agentic-flow*|.git|.git/*) return 1 ;;
+    esac
+    case "/$path/" in */../*|*/./*) return 1 ;; esac
+    close_out_inventory_mode "$root" "$revision" "$path" >/dev/null || return 1
+  done < "$output"
+  [ -z "$(LC_ALL=C sort "$output" | uniq -d)" ]
+)
+
+close_out_replace_path() { # source destination; stdin -> stdout, preserve line endings
+  perl -e 'my ($old,$new)=@ARGV; while (<STDIN>) { s/\A\Q$old\E(?=\n?\z)/$new/; print or die $!; }' "$1" "$2"
+}
+
+close_out_inventory_delta() ( # root from to path source destination tmp
+  local root=$1 from=$2 to=$3 path=$4 source=$5 dest=$6 tmp=$7 old_mode new_mode
+  old_mode=$(close_out_inventory_mode "$root" "$from" "$path") || return 1
+  new_mode=$(close_out_inventory_mode "$root" "$to" "$path") || return 1
+  [ "$old_mode" = "$new_mode" ] || return 1
+  git -C "$root" show "$from:$path" > "$tmp/inventory-before" || return 1
+  close_out_replace_path "$source" "$dest" < "$tmp/inventory-before" > "$tmp/inventory-expected" || return 1
+  git -C "$root" show "$to:$path" > "$tmp/inventory-after" || return 1
+  cmp -s "$tmp/inventory-expected" "$tmp/inventory-after"
+)
+
 close_out_load() { # root doc tmp; read-only, all decisions come from replay
   local root=$1 doc=$2 tmp=$3 approval spec profile plan n step body stamp state expected count=0 target=''
   workflow_load "$root" && read_review_policy "$root" || return 3
@@ -67,6 +115,7 @@ close_out_load() { # root doc tmp; read-only, all decisions come from replay
 }
 
 close_out_cmd() (
+  local path inventory_dir i=0
   local action=${1:-} doc=${2:-} pr='' pr_source=source=final-approval dry=false root tmp dest tracking dirty
   [ "$#" -ge 2 ] || return 2
   shift 2
@@ -113,6 +162,25 @@ close_out_cmd() (
   fi
   dest="docs/done/${doc##*/}"
   [ ! -e "$dest" ] || { close_out_error "destination exists: $dest"; return 3; }
+  close_out_inventories "$root" HEAD "$doc" "$dest" "$tmp/inventories" || {
+    close_out_error 'invalid .agentic-flow/path-inventories declaration'; return 3;
+  }
+  if [ -e .agentic-flow/path-inventories ] || [ -L .agentic-flow/path-inventories ]; then
+    [ ! -L .agentic-flow ] && [ -f .agentic-flow/path-inventories ] && [ ! -L .agentic-flow/path-inventories ] &&
+      cmp -s .agentic-flow/path-inventories "$tmp/inventories" || return 3
+  fi
+  while IFS= read -r path || [ -n "$path" ]; do
+    inventory_dir=$path
+    while [ "$inventory_dir" != "${inventory_dir%/*}" ]; do
+      [ ! -L "$inventory_dir" ] || return 3
+      inventory_dir=${inventory_dir%/*}
+    done
+    [ -f "$path" ] && [ ! -L "$path" ] && [ ! -L "$inventory_dir" ] || return 3
+    git show "HEAD:$path" > "$tmp/inventory-before" || return 3
+    cmp -s "./$path" "$tmp/inventory-before" || return 3
+    i=$((i+1))
+    close_out_replace_path "$doc" "$dest" < "$path" > "$tmp/inventory-$i" || return 3
+  done < "$tmp/inventories"
   tracking="https://github.com/$HANDOFF_REPO/issues/$CLOSE_TARGET"
   awk -v steps="$tmp/steps" -v tracking="$tracking" -v pr_source="$pr_source" '
     /^## Tracker$/ {print; while((getline row < steps)>0) {split(row,a,"\t"); print "- [x] " a[1] " — #" a[2] "; approved=" a[3] "; submissions=" a[4]}; close(steps); tracker=1; next}
@@ -131,6 +199,16 @@ close_out_cmd() (
     close_out_error 'preparation changed non-bookkeeping content'; return 3;
   }
   "$root/scripts/lifecycle-status.sh" --doc "$tmp/prepared" --validate-doc-status || return 3
+  i=0
+  while IFS= read -r path || [ -n "$path" ]; do
+    i=$((i+1))
+    cmp -s "./$path" "$tmp/inventory-$i" && continue
+    if [ "$dry" = true ]; then
+      printf 'Would update and stage %s\n' "$path"
+    else
+      cat "$tmp/inventory-$i" > "$path" && git --literal-pathspecs add -- "$path" || return 3
+    fi
+  done < "$tmp/inventories"
   if [ "$dry" = true ]; then diff -u "$doc" "$tmp/prepared" || [ "$?" = 1 ]; printf 'Would move %s to %s and stage the doc and docs/README.md\n' "$doc" "$dest"; return 0; fi
   cat "$tmp/prepared" > "$doc"
   mkdir -p docs/done
