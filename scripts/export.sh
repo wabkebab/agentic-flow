@@ -164,6 +164,14 @@ if [ "$merge" -gt 0 ]; then
   echo "         $candidate_created merge candidate(s) created, $candidate_reused already pending."
 fi
 
+# A hold needs its labels on GitHub; report any that an install or update lacks.
+if [ "$DRY" = false ] && [ -x "$DST/scripts/create-tags.sh" ] &&
+  grep -q 'github\.com' < <(git -C "$DST" config --get-regexp '^remote\..*\.url$' 2>/dev/null); then
+  label_rc=0
+  label_report=$(cd "$DST" && scripts/create-tags.sh --check 2>/dev/null) || label_rc=$?
+  [ "$label_rc" -ne 1 ] || echo "warning: $label_report (run scripts/create-tags.sh in the target)" >&2
+fi
+
 # Seed the docs index in the target (best-effort; needs the markers in docs/README.md).
 if [ "$DRY" = false ] && [ -x "$DST/scripts/docs-index.sh" ]; then
   if (cd "$DST" && ./scripts/docs-index.sh) >/dev/null 2>&1; then

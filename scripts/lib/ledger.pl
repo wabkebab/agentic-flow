@@ -130,7 +130,7 @@ sub result_valid {
     my $count=@{$r->{evidence}};
     $count<=20 or fail("evidence $count > 20");
     for my $i (0..$count-1) {
-      result_text($r->{evidence}[$i],"evidence[$i]",300,300,\@warnings);
+      result_text($r->{evidence}[$i],"evidence[$i]",1200,300,\@warnings);
     }
   }
   !defined($r->{head}) || (text($r->{head}) && length($r->{head})==40 && sha($r->{head},40))
@@ -190,7 +190,7 @@ sub validate {
     for (qw(input output cost_usd)) {
       exists($r->{usage}{$_}) && (!defined($r->{usage}{$_}) || (number($r->{usage}{$_}) && $r->{usage}{$_}>=0 && $r->{usage}{$_}<=1e12 && ($_ eq 'cost_usd' || integer($r->{usage}{$_})))) or fail('invalid usage');
     }
-    !exists($r->{warnings}) || (ref($r->{warnings}) eq 'ARRAY' && @{$r->{warnings}}<=102 && !grep { !string($_,160) } @{$r->{warnings}}) or fail('invalid result warnings');
+    !exists($r->{warnings}) || (ref($r->{warnings}) eq 'ARRAY' && @{$r->{warnings}}<=122 && !grep { !string($_,160) } @{$r->{warnings}}) or fail('invalid result warnings');
     !defined($r->{invalid_reason}) || (string($r->{invalid_reason},1200) && length($r->{invalid_reason})) or fail('invalid failure reason');
     !defined($r->{result}) || object($r->{result}) or fail('invalid result');
     defined($r->{result}) || defined($r->{invalid_reason}) or fail('missing result needs invalid_reason');

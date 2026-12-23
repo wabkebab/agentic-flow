@@ -37,16 +37,24 @@ controller_check() { # Rule a: same read-only report exposed by handoff reconcil
   printf '%s\n' "$CT_SPEC" > "$CT_TMP/spec"
   policy=$(jq -r '.policy // empty' "$CT_TMP/spec") || return 3
   policy=${policy:-$(journal_default_policy)}
-  jq -e --slurpfile spec "$CT_TMP/spec" --arg policy "$policy" '
-    $spec[0] as $spec |
-    (.issues|length)>0 and (.issues|length)<=100 and
-    all(.issues[]; .policy==$policy) and
-    ([.issues[].step]|unique|length)==(.issues|length) and
-    ([.issues[]|select(.topology!="tracker")|.step]|sort)==([$spec.steps[].id]|sort) and
-    (if $spec.profile=="strict" then ([.issues[]|select(.topology=="tracker")]|length)==1
-     else (.issues|length)==1 and .issues[0].topology=="work-standard" end)' "$CT_TMP/report" >/dev/null || {
+  local problem
+  problem=$(jq -r --slurpfile spec "$CT_TMP/spec" --arg policy "$policy" '
+    $spec[0] as $spec | .issues as $all |
+    [$all[]|select(.topology!="tracker")] as $work | [$spec.steps[].id] as $steps |
+    [ if ($all|length)==0 then "no issues are stamped; run plan-to-issues" else empty end,
+      if ($all|length)>100 then "more than 100 issues" else empty end,
+      ($all[]|select(.policy!=$policy)|"#\(.number) is pinned to \"\(.policy)\", the plan says \"\($policy)\""),
+      ($all|group_by(.step)[]|select(length>1)|"step \(.[0].step) is on \(map("#\(.number)")|join(" and "))"),
+      (($steps-[$work[].step])[]|"no issue for step \(.); run plan-to-issues"),
+      ($work[]|select(.step as $s|$steps|index($s)|not)|"#\(.number) is stamped for \(.step), which is not in the plan"),
+      if $spec.profile=="strict" then
+        ([$all[]|select(.topology=="tracker")]|length|select(.!=1)|"strict plan needs one tracker issue, found \(.)")
+      elif ($all|length)!=1 or $all[0].topology!="work-standard" then "standard plan needs exactly one work issue"
+      else empty end
+    ] | first // empty' "$CT_TMP/report") || {
     controller_error 'stamped issues differ from the approved plan'; return 3;
   }
+  [ -z "$problem" ] || { controller_error "stamped issues differ from the approved plan: $problem"; return 3; }
   CT_TRACKER=$(jq -r '.tracker//.issues[0].number' "$CT_TMP/report")
 }
 

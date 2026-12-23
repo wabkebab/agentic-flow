@@ -487,6 +487,14 @@ upgrade_cmd() {
   echo "Docs index was not run automatically; after reviewing the upgrade, run:"
   echo "  scripts/docs-index.sh"
 
+  # A hold needs its labels on GitHub. An older kept create-tags.sh exits 2 and is ignored.
+  if [ -x "$root/scripts/create-tags.sh" ] &&
+    grep -q 'github\.com' < <(git -C "$root" config --get-regexp '^remote\..*\.url$' 2>/dev/null); then
+    local label_rc=0 label_report
+    label_report=$(cd "$root" && scripts/create-tags.sh --check 2>/dev/null) || label_rc=$?
+    [ "$label_rc" -ne 1 ] || printf '\nwarning: %s (run scripts/create-tags.sh)\n' "$label_report" >&2
+  fi
+
   if [ "$pending_count" -gt 0 ] && [ "$force" = false ]; then
     echo
     echo "⚠ $pending_count file(s) already existed and differ — installed version was not advanced."

@@ -107,7 +107,7 @@ close_out_cmd() (
   close_out_load "$root" "$doc" "$tmp" || return $?
   if [ -n "$pr" ]; then
     case "$pr" in "https://github.com/$HANDOFF_REPO/pull/"*) ;; *) close_out_error 'PR repository differs from origin'; return 3 ;; esac
-    review_bounded gh api "repos/$HANDOFF_REPO/pulls/${pr##*/}" > "$tmp/pr" || return 3
+    review_retry review_bounded gh api "repos/$HANDOFF_REPO/pulls/${pr##*/}" > "$tmp/pr" || return 3
     jq -e --arg repo "$HANDOFF_REPO" --argjson number "${pr##*/}" '.number==$number and .base.repo.full_name==$repo and (.head.sha|test("^[a-f0-9]{40}$"))' "$tmp/pr" >/dev/null || return 3
     pr_source="url=$pr"
   fi

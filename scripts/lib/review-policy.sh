@@ -23,6 +23,28 @@ review_bounded() {
   review_run_bounded "$limit" command "$@"
 }
 
+review_transient() { # exit status, stderr file
+  case "$1" in 142|143) return 0 ;; esac
+  grep -qiE 'error connecting to|unexpected EOF|TLS handshake timeout|connection reset by peer|i/o timeout|HTTP (499|502|503|504)' "$2"
+}
+
+# Only for reads: a write that failed this way may still have reached GitHub.
+review_retry() { # command and arguments that are safe to repeat
+  local err out rc attempt=1
+  err=$(mktemp "${TMPDIR:-/tmp}/agentic-read.XXXXXX") || return 5
+  while :; do
+    rc=0; out=$("$@" 2>"$err") || rc=$?
+    if [ "$rc" -eq 0 ] || [ "$attempt" -ge 3 ] || ! review_transient "$rc" "$err"; then break; fi
+    echo "review_retry: transient GitHub read failure, attempt $attempt of 3" >&2
+    sleep "${AGENTIC_READ_RETRY_S:-$((attempt * 2))}"
+    attempt=$((attempt + 1))
+  done
+  cat "$err" >&2
+  rm -f "$err"
+  [ -z "$out" ] || printf '%s\n' "$out"
+  return "$rc"
+}
+
 review_run_bounded() { # seconds, command|group, executable and arguments
   # One supervisor owns both the alarm and the command: no sleep child to leak.
   # Only signal an unreaped child, so a recycled PID can never be targeted.

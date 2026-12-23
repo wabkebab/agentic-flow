@@ -2952,3 +2952,76 @@ config_contract_tests() (
   done
 )
 config_contract_tests
+
+read_and_label_contract_tests() (
+  . "$ROOT/scripts/lib/review-policy.sh"
+  . "$ROOT/scripts/lib/handoff.sh"
+  fixture="$TMP/read-retry"
+  mkdir -p "$fixture/bin"
+  cat > "$fixture/bin/gh" <<'GH'
+#!/usr/bin/env bash
+if [ "$1 $2" = 'label list' ]; then printf '%s\n' $GH_LABELS; exit 0; fi
+echo call >> "$GH_CALLS"
+[ "$(wc -l < "$GH_CALLS")" -gt "$GH_FAILURES" ] || { echo "$GH_ERROR" >&2; exit 1; }
+echo ok
+GH
+  chmod +x "$fixture/bin/gh"
+  export PATH="$fixture/bin:$PATH" GH_CALLS="$fixture/calls" GH_TOKEN=fixture AGENTIC_READ_RETRY_S=0
+  export GH_ERROR='Post "https://api.github.com/graphql": unexpected EOF' GH_FAILURES=2
+  expect_calls() { # status, calls, gh arguments
+    local want=$1 calls=$2 rc=0
+    shift 2
+    : > "$GH_CALLS"
+    handoff_gh "$@" > "$fixture/out" 2>/dev/null || rc=$?
+    [ "$rc" -eq "$want" ] || fail "unexpected status $rc for gh $1 $2"
+    [ "$(wc -l < "$GH_CALLS")" -eq "$calls" ] || fail "unexpected attempt count for gh $1 $2"
+  }
+  # shellcheck disable=SC2016 # $n is a GraphQL variable.
+  expect_calls 0 3 api graphql -f 'query=query($n:Int!){x}'
+  [ "$(cat "$fixture/out")" = ok ] || fail 'retried read lost or duplicated output'
+  expect_calls 1 1 api graphql -f 'query=mutation{x}'
+  expect_calls 1 1 issue comment 1 --body-file x
+  expect_calls 1 1 api repos/example/project/pulls/1/merge --method PUT
+  GH_FAILURES=9
+  expect_calls 1 3 issue view 1
+  GH_ERROR='HTTP 404: Not Found'
+  expect_calls 1 1 issue view 1
+
+  export GH_LABELS='agent:claude agent:codex agent:opencode needs-review needs-execution needs-closing Needs-Human'
+  "$ROOT/scripts/create-tags.sh" --check --repo example/project >/dev/null || fail 'complete label set reported missing'
+  GH_LABELS=${GH_LABELS% *}
+  rc=0; "$ROOT/scripts/create-tags.sh" --check --repo example/project > "$fixture/out" || rc=$?
+  [ "$rc" -eq 1 ] || fail 'missing label not reported'
+  grep -Fq 'needs-human' "$fixture/out" || fail 'missing label not named'
+)
+read_and_label_contract_tests
+
+stamp_mismatch_tests() (
+  . "$ROOT/scripts/lib/controller.sh"
+  CT_TMP="$TMP/stamp-mismatch"
+  mkdir -p "$CT_TMP"
+  CT_SPEC='{"policy":"P","profile":"strict","steps":[{"id":"s-1"},{"id":"s-2"}]}'
+  good='{"tracker":1,"issues":[{"number":1,"step":"tracker","topology":"tracker","policy":"P"},
+    {"number":2,"step":"s-1","topology":"step-strict","policy":"P"},
+    {"number":3,"step":"s-2","topology":"step-strict","policy":"P"}]}'
+  handoff_drift() { printf '%s\n' "$stamp_report"; }
+  stamp_report=$good
+  controller_check 2> "$CT_TMP/err" || fail 'matching stamps refused'
+  expect_problem() { # jq edit of the good report, expected detail
+    local rc=0
+    stamp_report=$(jq -c "$1" <<< "$good")
+    controller_check 2> "$CT_TMP/err" || rc=$?
+    [ "$rc" -eq 3 ] || fail "stamp mismatch returned $rc"
+    grep -Fq "stamped issues differ from the approved plan: $2" "$CT_TMP/err" || fail "stamp mismatch not named: $2"
+  }
+  expect_problem '.issues=[]' 'no issues are stamped'
+  expect_problem '.issues[1].policy="Q"' '#2 is pinned to "Q", the plan says "P"'
+  expect_problem '.issues[2].step="s-1"' 'step s-1 is on #2 and #3'
+  expect_problem 'del(.issues[2])' 'no issue for step s-2'
+  expect_problem '.issues+=[{"number":4,"step":"s-9","topology":"step-strict","policy":"P"}]' \
+    '#4 is stamped for s-9, which is not in the plan'
+  expect_problem 'del(.issues[0])' 'strict plan needs one tracker issue, found 0'
+  CT_SPEC='{"policy":"P","profile":"standard","steps":[{"id":"s-1"}]}'
+  expect_problem 'del(.issues[0,2])' 'standard plan needs exactly one work issue'
+)
+stamp_mismatch_tests

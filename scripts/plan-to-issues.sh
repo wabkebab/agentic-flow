@@ -42,14 +42,14 @@ discover_plan_issues() {
   source "$SCRIPT_DIR/lib/journal.sh"
   PLAN_MARKER="${JOURNAL_STAMP_PREFIX#'<!-- '}$PLAN_KEY"
   review_bounded gh auth status >/dev/null 2>&1 || die "gh not authenticated (run: gh auth login)"
-  REPO=$(review_bounded gh repo view --json nameWithOwner --jq .nameWithOwner) || die "not in a GitHub repo"
-  HAS_ISSUES=$(review_bounded gh repo view --json hasIssuesEnabled --jq .hasIssuesEnabled) || die "could not check issue availability"
+  REPO=$(review_retry review_bounded gh repo view --json nameWithOwner --jq .nameWithOwner) || die "not in a GitHub repo"
+  HAS_ISSUES=$(review_retry review_bounded gh repo view --json hasIssuesEnabled --jq .hasIssuesEnabled) || die "could not check issue availability"
   [ "$HAS_ISSUES" = true ] || die "Issues are not enabled on $REPO"
 
   TMP=$(mktemp -d "${TMPDIR:-/tmp}/plan-to-issues.XXXXXX") || die "could not create discovery scratch directory"
   trap 'rm -rf "$TMP"; [ -z "$BRIEF_TMP" ] || rm -rf "$BRIEF_TMP"' EXIT
   # One bounded query discovers the tracker and every step belonging to this logical plan.
-  ISSUES_JSON=$(review_bounded gh issue list --repo "$REPO" --state all --limit 100 \
+  ISSUES_JSON=$(review_retry review_bounded gh issue list --repo "$REPO" --state all --limit 100 \
     --search "\"$PLAN_MARKER\" in:body" --json number,title,body,state,url) \
     || die "failed to query existing plan issues"
   ISSUES_JSON=$(printf '%s\n' "$ISSUES_JSON" | jq -ces '
@@ -66,7 +66,7 @@ discover_plan_issues() {
   if [ -n "${adoption_map:-}" ]; then
     : > "$TMP/adoption-candidates"
     while IFS=$'\t' read -r identity number; do
-      issue=$(review_bounded gh issue view "$number" --repo "$REPO" --json number,body,state,url) \
+      issue=$(review_retry review_bounded gh issue view "$number" --repo "$REPO" --json number,body,state,url) \
         || die "could not read issue #$number from $REPO"
       issue=$(printf '%s\n' "$issue" | jq -ces --argjson number "$number" '
         if length != 1 then null else .[0] end |

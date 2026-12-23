@@ -1443,3 +1443,13 @@ hook_run	src/a.sh
 hook_run	src/a.sh src/deep/x.sh
 hook_run	src/deep/one.sh
 hook_run	src/deep/x.sh
+fail	"stamp mismatch not named: $2"
+fail	"stamp mismatch returned $rc"
+fail	"unexpected attempt count for gh $1 $2"
+fail	"unexpected status $rc for gh $1 $2"
+fail	'advisory evidence length refused'
+fail	'complete label set reported missing'
+fail	'matching stamps refused'
+fail	'missing label not named'
+fail	'missing label not reported'
+fail	'retried read lost or duplicated output'

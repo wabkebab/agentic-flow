@@ -902,8 +902,11 @@ MARKDOWN
     jq -e '.invalid_reason|startswith("findings[0].severity is invalid")' >/dev/null || fail 'unknown severity accepted'
   jq -n --arg head "$STATION_A" '{v:1,station:"executor",outcome:"submitted",head:$head,summary:"Evidence",findings:[],question:null,evidence:[range(21)|"entry"]}' > evidence.json
   perl "$LEDGER_HELPER" - result-check executor evidence.json | jq -e '.invalid_reason=="evidence 21 > 20"' >/dev/null || fail 'over-limit evidence accepted'
-  jq '.evidence=["e"*301]' evidence.json > long-evidence.json
-  perl "$LEDGER_HELPER" - result-check executor long-evidence.json | jq -e '.invalid_reason=="evidence[0] 301 > 300"' >/dev/null || fail 'overlong evidence accepted'
+  jq '.evidence=["e"*1200]' evidence.json > long-evidence.json
+  perl "$LEDGER_HELPER" - result-check executor long-evidence.json |
+    jq -e '.invalid_reason==null and .warnings==["evidence[0] 1200 > 300"]' >/dev/null || fail 'advisory evidence length refused'
+  jq '.evidence=["e"*1201]' evidence.json > long-evidence.json
+  perl "$LEDGER_HELPER" - result-check executor long-evidence.json | jq -e '.invalid_reason=="evidence[0] 1201 > 1200"' >/dev/null || fail 'overlong evidence accepted'
   jq '.evidence=null' evidence.json > no-evidence.json
   perl "$LEDGER_HELPER" - result-check executor no-evidence.json | jq -e '.invalid_reason==null' >/dev/null || fail 'strict-schema null evidence refused'
   jq -e '. as $schema | ($schema.required|sort)==($schema.properties|keys) and

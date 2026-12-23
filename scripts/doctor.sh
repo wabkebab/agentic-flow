@@ -480,6 +480,18 @@ if [ "$SCOPE" != repo ] && [ -f "$ROOT/scripts/lib/identity.sh" ]; then
   fi
 fi
 
+# Labels live on GitHub, so portable --scope repo skips them.
+if [ "$SCOPE" != repo ] && [ -x "$ROOT/scripts/create-tags.sh" ] &&
+  grep -q 'github\.com' < <(git -C "$ROOT" config --get-regexp '^remote\..*\.url$' 2>/dev/null); then
+  label_rc=0
+  label_report=$(cd "$ROOT" && scripts/create-tags.sh --check 2>/dev/null) || label_rc=$?
+  case "$label_rc" in
+    0) ok 'workflow labels' ;;
+    1) fail "$label_report (run scripts/create-tags.sh)" ;;
+    *) warn 'could not check workflow labels (run scripts/create-tags.sh --check)' ;;
+  esac
+fi
+
 echo
 echo "Summary: $failures missing/failed, $warnings warning(s)."
 
